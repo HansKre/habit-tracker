@@ -1,0 +1,255 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { getPlatformProxy, type PlatformProxy } from 'wrangler';
+import { createDb } from '@server/db';
+import { sessions, users } from '@server/db/schema';
+import { createApp } from '@server/index';
+import { generateRandomToken, sha256Hex } from '@server/lib/crypto';
+import { SESSION_COOKIE_NAME, SESSION_TTL_MS } from '@server/middleware/auth';
+import type { EnvBindings } from '@server/types';
+
+const TEST_ORIGIN = 'http://localhost:5173';
+
+describe('API integration, auth, CSRF, and user isolation', () => {
+  let proxy: PlatformProxy<EnvBindings>;
+  let env: EnvBindings;
+  const { app } = createApp();
+
+  let userACookie = '';
+  let userBCookie = '';
+
+  async function seedUserSession(googleSub: string, email: string, name: string): Promise<string> {
+    const db = createDb(env.DB);
+    const now = Date.now();
+    const userId = crypto.randomUUID();
+    await db.insert(users).values({
+      id: userId,
+      googleSub,
+      email,
+      name,
+      avatarUrl: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const rawToken = generateRandomToken(32);
+    const sessionId = await sha256Hex(rawToken);
+    await db.insert(sessions).values({
+      id: sessionId,
+      userId,
+      expiresAt: now + SESSION_TTL_MS,
+      createdAt: now,
+    });
+
+    return `${SESSION_COOKIE_NAME}=${rawToken}`;
+  }
+
+  beforeAll(async () => {
+    proxy = await getPlatformProxy<EnvBindings>({
+      configPath: 'wrangler.jsonc',
+      persist: false,
+      remoteBindings: false,
+    });
+
+    env = {
+      ...proxy.env,
+      GOOGLE_CLIENT_ID: 'test-client-id',
+      GOOGLE_CLIENT_SECRET: 'test-client-secret',
+      SESSION_SECRET: 'test-session-secret-at-least-32-chars-long',
+      APP_URL: TEST_ORIGIN,
+    };
+
+    const migrationPath = path.resolve(process.cwd(), 'drizzle/0000_magical_impossible_man.sql');
+    const sql = fs.readFileSync(migrationPath, 'utf8');
+    const statements = sql
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    for (const stmt of statements) {
+      await env.DB.prepare(stmt).run();
+    }
+
+    userACookie = await seedUserSession('sub-user-a', 'alice@example.com', 'Alice');
+    userBCookie = await seedUserSession('sub-user-b', 'bob@example.com', 'Bob');
+  });
+
+  afterAll(async () => {
+    await proxy.dispose();
+  });
+
+  it('returns 401 for unauthenticated requests to protected endpoints', async () => {
+    const meRes = await app.request('/api/auth/me', {}, env);
+    expect(meRes.status).toBe(401);
+
+    const habitsRes = await app.request('/api/habits/today', {}, env);
+    expect(habitsRes.status).toBe(401);
+  });
+
+  it('starts Google OAuth flow with PKCE and HttpOnly state cookie', async () => {
+    const res = await app.request('/api/auth/google', {}, env);
+    expect(res.status).toBe(302);
+    const location = res.headers.get('Location') ?? '';
+    expect(location.startsWith('https://accounts.google.com/o/oauth2/v2/auth')).toBe(true);
+    expect(location).toContain('code_challenge_method=S256');
+    expect(location).toContain(
+      `redirect_uri=${encodeURIComponent(`${TEST_ORIGIN}/api/auth/google/callback`)}`,
+    );
+    const setCookie = res.headers.get('Set-Cookie') ?? '';
+    expect(setCookie).toContain('ht_oauth_state=');
+    expect(setCookie).toContain('HttpOnly');
+  });
+
+  it('blocks state-changing requests missing Origin or CSRF header', async () => {
+    const res = await app.request(
+      '/api/habits',
+      {
+        method: 'POST',
+        headers: {
+          Cookie: userACookie,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ name: 'Lesen' }),
+      },
+      env,
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it('creates habits, upserts daily entries, enforces user isolation, and archives/restores', async () => {
+    const csrfHeaders = {
+      Origin: TEST_ORIGIN,
+      'X-Requested-With': 'fetch',
+      'Content-Type': 'application/json',
+    };
+
+    // Create habit as User A
+    const createRes = await app.request(
+      '/api/habits',
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: userACookie },
+        body: JSON.stringify({
+          name: '20 Min Lesen',
+          description: 'Sachbuch',
+          icon: 'book-open',
+          color: 'indigo',
+        }),
+      },
+      env,
+    );
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { habit: { id: string; name: string } };
+    const habitId = created.habit.id;
+
+    // Upsert entry for 2026-11-23 as success, then overwrite as missed
+    const entry1Res = await app.request(
+      `/api/habits/${habitId}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: userACookie },
+        body: JSON.stringify({ date: '2026-11-23', status: 'success' }),
+      },
+      env,
+    );
+    expect(entry1Res.status).toBe(200);
+
+    const entry2Res = await app.request(
+      `/api/habits/${habitId}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: userACookie },
+        body: JSON.stringify({ date: '2026-11-23', status: 'missed' }),
+      },
+      env,
+    );
+    expect(entry2Res.status).toBe(200);
+    const entry2Body = (await entry2Res.json()) as { entry: { status: string } };
+    expect(entry2Body.entry.status).toBe('missed');
+
+    // Verify today endpoint returns updated status and only 1 entry
+    const todayRes = await app.request(
+      '/api/habits/today?date=2026-11-23',
+      { headers: { Cookie: userACookie } },
+      env,
+    );
+    expect(todayRes.status).toBe(200);
+    const todayBody = (await todayRes.json()) as {
+      habits: Array<{ id: string; todayEntry: { status: string } | null }>;
+    };
+    expect(todayBody.habits).toHaveLength(1);
+    expect(todayBody.habits[0]?.todayEntry?.status).toBe('missed');
+
+    // User B must NOT be able to read, patch, delete, or mutate User A's habit
+    const bTodayRes = await app.request(
+      '/api/habits/today?date=2026-11-23',
+      { headers: { Cookie: userBCookie } },
+      env,
+    );
+    const bTodayBody = (await bTodayRes.json()) as { habits: unknown[] };
+    expect(bTodayBody.habits).toHaveLength(0);
+
+    const bPatchRes = await app.request(
+      `/api/habits/${habitId}`,
+      {
+        method: 'PATCH',
+        headers: { ...csrfHeaders, Cookie: userBCookie },
+        body: JSON.stringify({ name: 'Hijacked' }),
+      },
+      env,
+    );
+    expect(bPatchRes.status).toBe(404);
+
+    const bEntriesRes = await app.request(
+      `/api/habits/${habitId}/entries`,
+      { headers: { Cookie: userBCookie } },
+      env,
+    );
+    expect(bEntriesRes.status).toBe(404);
+
+    // Archive and restore as User A
+    const archiveRes = await app.request(
+      `/api/habits/${habitId}`,
+      {
+        method: 'DELETE',
+        headers: { ...csrfHeaders, Cookie: userACookie },
+      },
+      env,
+    );
+    expect(archiveRes.status).toBe(200);
+
+    const archivedListRes = await app.request(
+      '/api/habits?archived=true',
+      { headers: { Cookie: userACookie } },
+      env,
+    );
+    const archivedList = (await archivedListRes.json()) as { habits: Array<{ id: string }> };
+    expect(archivedList.habits.some((h) => h.id === habitId)).toBe(true);
+
+    const restoreRes = await app.request(
+      `/api/habits/${habitId}`,
+      {
+        method: 'PATCH',
+        headers: { ...csrfHeaders, Cookie: userACookie },
+        body: JSON.stringify({ archived: false }),
+      },
+      env,
+    );
+    expect(restoreRes.status).toBe(200);
+
+    // Logout invalidates session
+    const logoutRes = await app.request(
+      '/api/auth/logout',
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: userACookie },
+      },
+      env,
+    );
+    expect(logoutRes.status).toBe(200);
+
+    const meAfterLogout = await app.request('/api/auth/me', { headers: { Cookie: userACookie } }, env);
+    expect(meAfterLogout.status).toBe(401);
+  });
+});
