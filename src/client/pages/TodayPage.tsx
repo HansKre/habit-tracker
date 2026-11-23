@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarCheck2, Plus, Sparkles } from 'lucide-react';
 import type { EntryStatus, HabitDto } from '@shared/schemas';
 import { formatLocalDateKey } from '@shared/stats';
-import { HabitFormDialog } from '@/components/HabitFormDialog';
 import { HabitTodayCard } from '@/components/HabitTodayCard';
+
+const HabitFormDialog = lazy(() =>
+  import('@/components/HabitFormDialog').then((mod) => ({ default: mod.HabitFormDialog })),
+);
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -148,7 +151,11 @@ export function TodayPage() {
         </div>
       )}
 
-      <HabitFormDialog open={dialogOpen} onOpenChange={setDialogOpen} habit={editingHabit} />
+      {dialogOpen ? (
+        <Suspense fallback={null}>
+          <HabitFormDialog open={dialogOpen} onOpenChange={setDialogOpen} habit={editingHabit} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

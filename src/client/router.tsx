@@ -1,16 +1,19 @@
+import { Suspense, type ReactNode } from 'react';
 import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Navigate,
   Outlet,
 } from '@tanstack/react-router';
 import { AppShell } from '@/components/AppShell';
 import { useCurrentUser } from '@/lib/queries';
-import { HistoryPage } from '@/pages/HistoryPage';
-import { LoginPage } from '@/pages/LoginPage';
-import { SettingsPage } from '@/pages/SettingsPage';
-import { TodayPage } from '@/pages/TodayPage';
+
+const LoginPage = lazyRouteComponent(() => import('@/pages/LoginPage'), 'LoginPage');
+const TodayPage = lazyRouteComponent(() => import('@/pages/TodayPage'), 'TodayPage');
+const HistoryPage = lazyRouteComponent(() => import('@/pages/HistoryPage'), 'HistoryPage');
+const SettingsPage = lazyRouteComponent(() => import('@/pages/SettingsPage'), 'SettingsPage');
 
 function LoadingScreen() {
   return (
@@ -23,7 +26,21 @@ function LoadingScreen() {
   );
 }
 
-function ProtectedShell({ children }: { children: (user: NonNullable<ReturnType<typeof useCurrentUser>['data']>) => React.ReactNode }) {
+function RouteFallback() {
+  return (
+    <div className="space-y-4" aria-label="Seite wird geladen">
+      <div className="h-8 w-52 animate-pulse rounded-lg bg-muted/70" />
+      <div className="h-28 animate-pulse rounded-xl border bg-card/60" />
+      <div className="h-28 animate-pulse rounded-xl border bg-card/60" />
+    </div>
+  );
+}
+
+function ProtectedShell({
+  children,
+}: {
+  children: (user: NonNullable<ReturnType<typeof useCurrentUser>['data']>) => ReactNode;
+}) {
   const { data: user, isLoading } = useCurrentUser();
 
   if (isLoading) {
@@ -34,7 +51,11 @@ function ProtectedShell({ children }: { children: (user: NonNullable<ReturnType<
     return <Navigate to="/login" replace />;
   }
 
-  return <AppShell user={user}>{children(user)}</AppShell>;
+  return (
+    <AppShell user={user}>
+      <Suspense fallback={<RouteFallback />}>{children(user)}</Suspense>
+    </AppShell>
+  );
 }
 
 const rootRoute = createRootRoute({
@@ -53,7 +74,11 @@ const loginRoute = createRoute({
     if (user) {
       return <Navigate to="/" replace />;
     }
-    return <LoginPage />;
+    return (
+      <Suspense fallback={<LoadingScreen />}>
+        <LoginPage />
+      </Suspense>
+    );
   },
 });
 
