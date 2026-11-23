@@ -17,7 +17,7 @@
     {
       "binding": "DB",
       "database_name": "habit-tracker-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "834b9cd0-1baf-498d-bb93-e10e942f73bc",
       "migrations_dir": "drizzle"
     }
   ]
