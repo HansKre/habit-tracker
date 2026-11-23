@@ -75,16 +75,20 @@ function HabitFormBody({
 
     setFieldErrors({});
 
-    if (isEdit && habit) {
-      await updateHabit.mutateAsync({
-        id: habit.id,
-        data: parsed.data,
-      });
-    } else {
-      await createHabit.mutateAsync(parsed.data);
-    }
+    try {
+      if (isEdit && habit) {
+        await updateHabit.mutateAsync({
+          id: habit.id,
+          data: parsed.data,
+        });
+      } else {
+        await createHabit.mutateAsync(parsed.data);
+      }
 
-    onClose();
+      onClose();
+    } catch {
+      // Fehler-Toast wird über onError in der Mutation angezeigt
+    }
   }
 
   return (

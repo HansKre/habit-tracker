@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { hc } from 'hono/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getPlatformProxy, type PlatformProxy } from 'wrangler';
 import { createDb } from '@server/db';
 import { sessions, users } from '@server/db/schema';
-import { createApp } from '@server/index';
+import { createApp, type AppType } from '@server/index';
 import { generateRandomToken, sha256Hex } from '@server/lib/crypto';
 import { SESSION_COOKIE_NAME, SESSION_TTL_MS } from '@server/middleware/auth';
 import type { EnvBindings } from '@server/types';
@@ -251,5 +252,52 @@ describe('API integration, auth, CSRF, and user isolation', () => {
 
     const meAfterLogout = await app.request('/api/auth/me', { headers: { Cookie: userACookie } }, env);
     expect(meAfterLogout.status).toBe(401);
+  });
+
+  it('preserves Content-Type: application/json alongside X-Requested-With in Hono hc RPC client', async () => {
+    const rpcCookie = await seedUserSession('sub-user-rpc', 'rpc@example.com', 'RPC User');
+
+    const rpcClient = hc<AppType>(TEST_ORIGIN, {
+      headers: {
+        'X-Requested-With': 'fetch',
+        Origin: TEST_ORIGIN,
+        Cookie: rpcCookie,
+      },
+      init: {
+        credentials: 'same-origin',
+      },
+      fetch: (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = input instanceof Request ? input : new Request(input, init);
+        expect(req.headers.get('X-Requested-With')).toBe('fetch');
+        if (req.method === 'POST' || req.method === 'PATCH') {
+          expect(req.headers.get('Content-Type')).toBe('application/json');
+        }
+        return app.request(req, {}, env);
+      },
+    });
+
+    const createRes = await rpcClient.api.habits.$post({
+      json: {
+        name: 'Meditation',
+        description: '10 Minuten morgens',
+        icon: 'brain',
+        color: 'violet',
+      },
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { habit: { id: string; name: string } };
+    expect(created.habit.name).toBe('Meditation');
+
+    const patchRes = await rpcClient.api.habits[':id'].$patch({
+      param: { id: created.habit.id },
+      json: { name: 'Meditation täglich' },
+    });
+    expect(patchRes.status).toBe(200);
+
+    const entryRes = await rpcClient.api.habits[':id'].entries.$post({
+      param: { id: created.habit.id },
+      json: { date: '2026-11-23', status: 'success', note: null },
+    });
+    expect(entryRes.status).toBe(200);
   });
 });

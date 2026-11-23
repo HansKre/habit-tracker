@@ -28,8 +28,12 @@ export function SettingsPage({ user }: { user: UserDto }) {
     .join('');
 
   async function handleLogout() {
-    await logout.mutateAsync();
-    await navigate({ to: '/login' });
+    try {
+      await logout.mutateAsync();
+      await navigate({ to: '/login' });
+    } catch {
+      // Fehler-Toast wird über onError in der Mutation angezeigt
+    }
   }
 
   return (

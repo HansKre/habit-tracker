@@ -12,11 +12,11 @@ export class ApiError extends Error {
 }
 
 export const apiClient = hc<AppType>('/', {
+  headers: {
+    'X-Requested-With': 'fetch',
+  },
   init: {
     credentials: 'same-origin',
-    headers: {
-      'X-Requested-With': 'fetch',
-    },
   },
 });
 
