@@ -1,9 +1,10 @@
-import type { AppDatabase } from './db';
+import type { D1Database } from '@cloudflare/workers-types';
 import type { UserDto } from '@shared/schemas';
+import type { AppDatabase } from './db';
 
 export interface EnvBindings {
   DB: D1Database;
-  ASSETS?: Fetcher;
+  ASSETS?: { fetch: (input: Request) => Promise<Response> };
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   SESSION_SECRET?: string;

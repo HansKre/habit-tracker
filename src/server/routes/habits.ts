@@ -31,6 +31,10 @@ const listHabitsQuerySchema = z.object({
   archived: z.enum(['true', 'false']).optional(),
 });
 
+const deleteHabitQuerySchema = z.object({
+  permanent: z.enum(['true', 'false']).optional(),
+});
+
 function toHabitIcon(value: string | null): HabitIcon {
   if (value && (HABIT_ICONS as readonly string[]).includes(value)) {
     return value as HabitIcon;
@@ -214,10 +218,11 @@ export const habitRoutes = new Hono<AppEnv>()
       200,
     );
   })
-  .delete('/:id', async (c) => {
+  .delete('/:id', validate('query', deleteHabitQuerySchema), async (c) => {
     const user = c.var.user!;
     const habitId = c.req.param('id');
-    const permanent = c.req.query('permanent') === 'true';
+    const { permanent: permanentParam } = c.req.valid('query');
+    const permanent = permanentParam === 'true';
 
     const existingRows = await c.var.db
       .select({ id: habits.id })
