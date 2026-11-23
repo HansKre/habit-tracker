@@ -1,0 +1,5 @@
+# Lokale Secrets für `wrangler dev` (NICHT in Git committen)
+GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your-google-client-secret
+SESSION_SECRET=replace-with-at-least-32-random-bytes-hex-or-base64
+APP_URL=http://localhost:5173
