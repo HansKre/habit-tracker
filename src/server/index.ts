@@ -1,0 +1,48 @@
+import { Hono } from 'hono';
+import { createDb } from './db';
+import { csrfProtection } from './middleware/csrf';
+import { authRoutes } from './routes/auth';
+import { habitRoutes } from './routes/habits';
+import type { AppEnv } from './types';
+
+export function createApp() {
+  const app = new Hono<AppEnv>();
+
+  app.use('/api/*', async (c, next) => {
+    c.set('db', createDb(c.env.DB));
+    c.set('user', null);
+    c.set('sessionId', null);
+    await next();
+  });
+
+  app.use('/api/*', csrfProtection);
+
+  const apiRoutes = app
+    .basePath('/api')
+    .route('/auth', authRoutes)
+    .route('/habits', habitRoutes);
+
+  app.notFound(async (c) => {
+    if (c.req.path.startsWith('/api/')) {
+      return c.json({ error: 'Endpunkt nicht gefunden.' }, 404);
+    }
+    if (c.env.ASSETS) {
+      return c.env.ASSETS.fetch(c.req.raw);
+    }
+    return c.text('Not Found', 404);
+  });
+
+  app.onError((_err, c) => {
+    return c.json(
+      { error: 'Es ist ein unerwarteter Fehler aufgetreten. Bitte versuche es erneut.' },
+      500,
+    );
+  });
+
+  return { app, apiRoutes };
+}
+
+export const { app, apiRoutes } = createApp();
+
+export type AppType = typeof apiRoutes;
+export default app;
