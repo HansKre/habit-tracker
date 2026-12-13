@@ -32,7 +32,7 @@ export type HabitColor = (typeof HABIT_COLORS)[number];
 
 export const MIN_TRACKING_DATE = '2026-01-01';
 
-export const ENTRY_STATUSES = ['success', 'missed'] as const;
+export const ENTRY_STATUSES = ['success', 'missed', 'super_fail'] as const;
 export type EntryStatus = (typeof ENTRY_STATUSES)[number];
 
 const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -139,6 +139,12 @@ export const calendarQuerySchema = z.object({
   year: z.coerce.number().int().min(2026).max(2100).optional(),
 });
 
+export const daysFeedQuerySchema = z.object({
+  cursor: dateStringSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(60).default(14),
+  minDate: dateStringSchema.optional(),
+});
+
 export const entriesQuerySchema = z.object({
   days: z.coerce.number().int().min(7).max(90).default(30),
   date: dateStringSchema.optional(),
@@ -203,6 +209,7 @@ export interface TrackedDateSummaryDto {
   total: number;
   success: number;
   missed: number;
+  superFail: number;
 }
 
 export interface TrackedDatesResponseDto {
@@ -221,4 +228,15 @@ export interface YearCalendarResponseDto {
   year: number;
   habits: HabitDto[];
   entriesByDate: Record<string, CalendarEntryDto[]>;
+}
+
+export interface DayFeedItemDto {
+  date: string;
+  entries: Record<string, HabitEntryDto>;
+}
+
+export interface DaysFeedResponseDto {
+  habits: HabitDto[];
+  days: DayFeedItemDto[];
+  nextCursor: string | null;
 }

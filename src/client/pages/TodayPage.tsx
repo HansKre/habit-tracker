@@ -1,61 +1,88 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { AnimatePresence } from 'framer-motion';
-import { AlertCircle, CalendarCheck2, Plus } from 'lucide-react';
-import { MIN_TRACKING_DATE, type EntryStatus, type HabitDto } from '@shared/schemas';
-import { clampTrackingDate, formatLocalDateKey } from '@shared/stats';
-import { DayNavigator } from '@/components/DayNavigator';
-import { HabitTodayCard } from '@/components/HabitTodayCard';
-import { Button } from '@/components/ui/button';
-import { EmptyState } from '@/components/ui/empty-state';
 import {
+  Archive,
+  CalendarCheck2,
+  Check,
+  Loader2,
+  MoreHorizontal,
+  OctagonAlert,
+  Pencil,
+  Plus,
+  RotateCcw,
+  X,
+} from 'lucide-react';
+import { MIN_TRACKING_DATE, type EntryStatus, type HabitDto } from '@shared/schemas';
+import { clampTrackingDate, formatLocalDateKey, shiftDateKey } from '@shared/stats';
+import { DayRow } from '@/components/DayRow';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { EmptyState } from '@/components/ui/empty-state';
+import { HABIT_COLOR_META, HabitIconGlyph } from '@/lib/habit-meta';
+import {
+  useDaysFeed,
   useDeleteHabit,
   useDeleteHabitEntry,
-  useTodayHabits,
-  useTrackedDates,
   useUpsertHabitEntry,
 } from '@/lib/queries';
+import { cn } from '@/lib/utils';
 
 const HabitFormDialog = lazy(() =>
   import('@/components/HabitFormDialog').then((mod) => ({ default: mod.HabitFormDialog })),
 );
 
-function formatGermanDateHeading(dateKey: string): string {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const date = new Date(y ?? 2026, (m ?? 1) - 1, d ?? 1);
-  return new Intl.DateTimeFormat('de-DE', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(date);
-}
-
 export function TodayPage() {
   const todayKey = formatLocalDateKey();
+  const yesterdayKey = shiftDateKey(todayKey, -1);
   const search = useSearch({ from: '/' });
   const navigate = useNavigate();
 
-  const selectedDate = clampTrackingDate(search.date ?? todayKey, todayKey, MIN_TRACKING_DATE);
+  const startDate = clampTrackingDate(search.date ?? todayKey, todayKey, MIN_TRACKING_DATE);
 
-  const { data, isLoading, isError, error, refetch } = useTodayHabits(selectedDate);
-  const trackedQuery = useTrackedDates(
-    MIN_TRACKING_DATE > todayKey ? todayKey : MIN_TRACKING_DATE,
-    todayKey,
-  );
-  const upsertEntry = useUpsertHabitEntry(selectedDate);
-  const deleteEntry = useDeleteHabitEntry(selectedDate);
+  const feedQuery = useDaysFeed(startDate, 14);
+  const upsertEntry = useUpsertHabitEntry();
+  const deleteEntry = useDeleteHabitEntry();
   const archiveHabit = useDeleteHabit();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<HabitDto | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const habits = data?.habits ?? [];
-  const countsByDate = trackedQuery.data?.countsByDate ?? {};
-  const isUntrackedDay =
-    habits.length > 0 && !isLoading && !isError && habits.every((h) => !h.todayEntry);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = feedQuery;
 
-  function handleSelectDate(nextDate: string) {
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node || !hasNextPage) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && hasNextPage && !isFetchingNextPage) {
+          void fetchNextPage();
+        }
+      },
+      { rootMargin: '400px' },
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const pages = feedQuery.data?.pages;
+  const habits = useMemo(() => pages?.[0]?.habits ?? [], [pages]);
+  const days = useMemo(() => pages?.flatMap((page) => page.days) ?? [], [pages]);
+
+  function handleJumpDate(nextDate: string) {
+    if (!nextDate) {
+      return;
+    }
     const clamped = clampTrackingDate(nextDate, todayKey, MIN_TRACKING_DATE);
     void navigate({
       to: '/',
@@ -74,26 +101,33 @@ export function TodayPage() {
     setDialogOpen(true);
   }
 
-  function handleSetStatus(habitId: string, status: EntryStatus, note?: string | null) {
+  function handleSetStatus(
+    habitId: string,
+    date: string,
+    status: EntryStatus,
+    note?: string | null,
+  ) {
     upsertEntry.mutate({
       habitId,
+      date,
       status,
       ...(note !== undefined ? { note } : {}),
       feedback: 'status',
     });
   }
 
-  function handleSaveNote(habitId: string, status: EntryStatus, note: string | null) {
+  function handleSaveNote(habitId: string, date: string, status: EntryStatus, note: string | null) {
     upsertEntry.mutate({
       habitId,
+      date,
       status,
       note,
       feedback: 'note',
     });
   }
 
-  function handleResetEntry(habitId: string) {
-    deleteEntry.mutate({ habitId });
+  function handleResetEntry(habitId: string, date: string) {
+    deleteEntry.mutate({ habitId, date });
   }
 
   function handleArchive(habitId: string) {
@@ -101,58 +135,123 @@ export function TodayPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="space-y-5">
+      <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-medium capitalize text-primary">
-            {formatGermanDateHeading(selectedDate)}
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
-            {selectedDate === todayKey ? 'Deine Habits heute' : 'Habits erfassen'}
-          </h1>
+          <p className="text-sm font-medium text-primary">Tageweise Erfassung ab 01.01.2026</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">Deine Habits</h1>
         </div>
 
-        <Button onClick={openCreateDialog} className="w-full sm:w-auto">
-          <Plus className="h-4 w-4" />
-          Neuer Habit
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            aria-label="Zu Datum springen"
+            min={MIN_TRACKING_DATE}
+            max={todayKey}
+            value={startDate}
+            onChange={(e) => handleJumpDate(e.target.value)}
+            className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+
+          {startDate < todayKey ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => handleJumpDate(todayKey)}>
+              <RotateCcw className="h-3.5 w-3.5" />
+              Zurück zu heute
+            </Button>
+          ) : null}
+
+          <Button onClick={openCreateDialog} className="w-full sm:w-auto">
+            <Plus className="h-4 w-4" />
+            Neuer Habit
+          </Button>
+        </div>
       </section>
 
-      <DayNavigator
-        selectedDate={selectedDate}
-        todayKey={todayKey}
-        minDate={MIN_TRACKING_DATE}
-        countsByDate={countsByDate}
-        onSelectDate={handleSelectDate}
-      />
+      {habits.length > 0 ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {habits.map((habit) => {
+              const colorMeta = HABIT_COLOR_META[habit.color];
+              return (
+                <div
+                  key={habit.id}
+                  className="inline-flex items-center gap-1.5 rounded-full border bg-card py-1 pl-2.5 pr-1 text-xs font-medium"
+                >
+                  <span className={cn('h-2 w-2 rounded-full', colorMeta.swatch)} />
+                  <HabitIconGlyph
+                    icon={habit.icon}
+                    className={cn('h-3.5 w-3.5', colorMeta.iconText)}
+                  />
+                  <span>{habit.name}</span>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={`Optionen für ${habit.name}`}
+                        className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      >
+                        <MoreHorizontal className="h-3.5 w-3.5" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => openEditDialog(habit)}>
+                        <Pencil className="h-4 w-4" />
+                        Bearbeiten
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onClick={() => handleArchive(habit.id)}
+                        className="text-destructive focus:text-destructive"
+                      >
+                        <Archive className="h-4 w-4" />
+                        Archivieren
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              );
+            })}
+          </div>
 
-      {isUntrackedDay ? (
-        <div
-          role="status"
-          className="flex items-center gap-2.5 rounded-xl border border-dashed border-amber-500/70 bg-amber-500/[0.08] px-4 py-3 text-sm text-amber-800 dark:text-amber-300"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>Für diesen Tag wurden noch keine Habits erfasst.</span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1">
+              <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" /> Ja
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <X className="h-3 w-3 text-rose-500" aria-hidden="true" /> Nein
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <OctagonAlert className="h-3 w-3 text-red-700 dark:text-red-400" aria-hidden="true" />{' '}
+              Super-Fail
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="inline-block h-2.5 w-2.5 rounded-sm border border-dashed border-amber-500/80 bg-amber-500/15"
+                aria-hidden="true"
+              />
+              Nicht erfasst
+            </span>
+          </div>
         </div>
       ) : null}
 
-      {isLoading ? (
-        <div className="space-y-3" aria-label="Lade Habits">
-          {[0, 1, 2].map((item) => (
-            <div key={item} className="h-24 animate-pulse rounded-xl border bg-card/60" />
+      {feedQuery.isLoading ? (
+        <div className="space-y-3" aria-label="Lade Tagesliste">
+          {[0, 1, 2, 3].map((item) => (
+            <div key={item} className="h-28 animate-pulse rounded-xl border bg-card/60" />
           ))}
         </div>
-      ) : isError ? (
+      ) : feedQuery.isError ? (
         <EmptyState
           icon={CalendarCheck2}
           title="Habits konnten nicht geladen werden"
           description={
-            error instanceof Error
-              ? error.message
+            feedQuery.error instanceof Error
+              ? feedQuery.error.message
               : 'Beim Laden deiner Tagesübersicht ist ein Fehler aufgetreten.'
           }
           action={
-            <Button variant="outline" onClick={() => refetch()}>
+            <Button variant="outline" onClick={() => feedQuery.refetch()}>
               Erneut versuchen
             </Button>
           }
@@ -171,22 +270,38 @@ export function TodayPage() {
         />
       ) : (
         <div className="space-y-3">
-          <AnimatePresence initial={false}>
-            {habits.map((habit, index) => (
-              <HabitTodayCard
-                key={`${habit.id}-${selectedDate}`}
-                habit={habit}
-                selectedDate={selectedDate}
-                index={index}
-                onSetStatus={handleSetStatus}
-                onSaveNote={handleSaveNote}
-                onResetEntry={handleResetEntry}
-                onEdit={openEditDialog}
-                onArchive={handleArchive}
-                isSaving={upsertEntry.isPending || deleteEntry.isPending}
-              />
-            ))}
-          </AnimatePresence>
+          {days.map((day) => (
+            <DayRow
+              key={day.date}
+              day={day}
+              habits={habits}
+              todayKey={todayKey}
+              yesterdayKey={yesterdayKey}
+              onSetStatus={handleSetStatus}
+              onSaveNote={handleSaveNote}
+              onResetEntry={handleResetEntry}
+            />
+          ))}
+
+          <div ref={sentinelRef} className="flex justify-center py-4">
+            {isFetchingNextPage ? (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Lade ältere Tage…
+              </div>
+            ) : hasNextPage ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void fetchNextPage()}
+              >
+                Ältere Tage laden
+              </Button>
+            ) : (
+              <p className="text-xs text-muted-foreground">Anfang erreicht · 01.01.2026</p>
+            )}
+          </div>
         </div>
       )}
 

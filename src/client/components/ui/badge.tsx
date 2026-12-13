@@ -13,6 +13,8 @@ const badgeVariants = cva(
         success:
           'border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
         missed: 'border-rose-500/25 bg-rose-500/12 text-rose-700 dark:text-rose-300',
+        superFail:
+          'border-red-700/40 bg-red-600/15 font-semibold text-red-700 dark:bg-red-500/20 dark:text-red-300',
       },
     },
     defaultVariants: {

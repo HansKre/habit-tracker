@@ -139,6 +139,22 @@ export const authRoutes = new Hono<AppEnv>()
     });
 
     if (!tokenResponse.ok) {
+      let errorSummary = `status=${tokenResponse.status}`;
+      try {
+        const errBody = (await tokenResponse.json()) as {
+          error?: string;
+          error_description?: string;
+        };
+        if (errBody.error) {
+          errorSummary += ` error=${errBody.error}`;
+        }
+        if (errBody.error_description) {
+          errorSummary += ` description=${errBody.error_description}`;
+        }
+      } catch {
+        // Ignore non-JSON error body
+      }
+      console.error(`Google OAuth token exchange failed (${errorSummary})`);
       return c.redirect('/login?error=oauth_exchange', 302);
     }
 
@@ -154,6 +170,7 @@ export const authRoutes = new Hono<AppEnv>()
     });
 
     if (!userInfoResponse.ok) {
+      console.error('Google userinfo request failed:', userInfoResponse.status);
       return c.redirect('/login?error=oauth_profile', 302);
     }
 

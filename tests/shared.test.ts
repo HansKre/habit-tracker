@@ -8,9 +8,11 @@ import {
 } from '@shared/schemas';
 import {
   buildDateRange,
+  buildDescendingDatePage,
   buildMonthDateKeys,
   calculateCurrentStreak,
   calculateHabitStats,
+  calculateHabitWinningStreaks,
   calculateLongestStreak,
   calculateYearDayStats,
   clampTrackingDate,
@@ -62,6 +64,13 @@ describe('shared schemas & date validation', () => {
     expect(
       upsertEntrySchema.safeParse({
         date: '2026-11-23',
+        status: 'super_fail',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      upsertEntrySchema.safeParse({
+        date: '2026-11-23',
         status: 'invalid',
       }).success,
     ).toBe(false);
@@ -106,6 +115,9 @@ describe('streak and 30-day statistics calculation', () => {
     expect(calculateCurrentStreak(map, '2026-11-23')).toBe(4);
 
     map.set('2026-11-23', 'missed');
+    expect(calculateCurrentStreak(map, '2026-11-23')).toBe(0);
+
+    map.set('2026-11-23', 'super_fail');
     expect(calculateCurrentStreak(map, '2026-11-23')).toBe(0);
   });
 
@@ -181,17 +193,82 @@ describe('day-based calendar and annual statistics helpers', () => {
         { habitId: 'h1', status: 'success' as const },
         { habitId: 'h2', status: 'missed' as const },
       ],
+      '2026-01-04': [{ habitId: 'h1', status: 'super_fail' as const }],
       '2026-01-10': [{ habitId: 'h1', status: 'success' as const }],
     };
 
     const stats = calculateYearDayStats(2026, '2026-01-05', entriesByDate, activeHabitIds);
     expect(stats.elapsedDays).toBe(5);
-    expect(stats.trackedDays).toBe(2);
-    expect(stats.untrackedDays).toBe(3);
-    expect(stats.totalEntries).toBe(4);
+    expect(stats.trackedDays).toBe(3);
+    expect(stats.untrackedDays).toBe(2);
+    expect(stats.totalEntries).toBe(5);
     expect(stats.successEntries).toBe(3);
     expect(stats.missedEntries).toBe(1);
-    expect(stats.successRate).toBe(75);
+    expect(stats.superFailEntries).toBe(1);
+    expect(stats.successRate).toBe(60);
     expect(stats.allCompletedDays).toBe(1);
+  });
+
+  it('builds descending paginated date windows down to minDate', () => {
+    const page1 = buildDescendingDatePage('2026-01-05', 3, '2026-01-01');
+    expect(page1.dates).toEqual(['2026-01-05', '2026-01-04', '2026-01-03']);
+    expect(page1.nextCursor).toBe('2026-01-02');
+
+    const page2 = buildDescendingDatePage(page1.nextCursor!, 3, '2026-01-01');
+    expect(page2.dates).toEqual(['2026-01-02', '2026-01-01']);
+    expect(page2.nextCursor).toBeNull();
+
+    const beforeMin = buildDescendingDatePage('2025-12-31', 3, '2026-01-01');
+    expect(beforeMin.dates).toEqual([]);
+    expect(beforeMin.nextCursor).toBeNull();
+  });
+
+  it('computes winning streaks per habit including current and longest markers', () => {
+    const entriesByDate = {
+      '2026-01-01': [{ habitId: 'h1', status: 'success' as const }],
+      '2026-01-02': [{ habitId: 'h1', status: 'success' as const }],
+      '2026-01-03': [{ habitId: 'h1', status: 'success' as const }],
+      '2026-01-04': [{ habitId: 'h1', status: 'missed' as const }],
+      '2026-01-06': [{ habitId: 'h1', status: 'success' as const }],
+      '2026-01-07': [{ habitId: 'h1', status: 'success' as const }],
+      '2026-01-08': [{ habitId: 'h2', status: 'success' as const }],
+    };
+
+    // On 2026-01-08 h1 is open -> yesterday's streak (01-06..01-07) is still active
+    const openToday = calculateHabitWinningStreaks('h1', entriesByDate, '2026-01-08');
+    expect(openToday.longestStreak).toBe(3);
+    expect(openToday.currentStreak).toBe(2);
+    expect(openToday.totalSuccessDays).toBe(5);
+    expect(openToday.streaks).toEqual([
+      {
+        startDate: '2026-01-01',
+        endDate: '2026-01-03',
+        length: 3,
+        isCurrent: false,
+        isLongest: true,
+      },
+      {
+        startDate: '2026-01-06',
+        endDate: '2026-01-07',
+        length: 2,
+        isCurrent: true,
+        isLongest: false,
+      },
+    ]);
+
+    // If reference day has super_fail for h1, current streak is broken
+    const entriesWithBreak = {
+      ...entriesByDate,
+      '2026-01-08': [{ habitId: 'h1', status: 'super_fail' as const }],
+    };
+    const brokenToday = calculateHabitWinningStreaks('h1', entriesWithBreak, '2026-01-08');
+    expect(brokenToday.currentStreak).toBe(0);
+    expect(brokenToday.streaks[1]?.isCurrent).toBe(false);
+
+    // Empty habit
+    const empty = calculateHabitWinningStreaks('h3', entriesByDate, '2026-01-08');
+    expect(empty.streaks).toEqual([]);
+    expect(empty.longestStreak).toBe(0);
+    expect(empty.currentStreak).toBe(0);
   });
 });

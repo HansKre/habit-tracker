@@ -1,4 +1,4 @@
-import { CalendarCheck2, MessageSquareText, Pencil } from 'lucide-react';
+import { CalendarCheck2, MessageSquareText, OctagonAlert, Pencil } from 'lucide-react';
 import type { CalendarEntryDto, HabitDto } from '@shared/schemas';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -91,6 +91,8 @@ export function DayDetailDialog({
                         colorMeta.borderAccent,
                         entry?.status === 'success' && 'bg-emerald-500/[0.04]',
                         entry?.status === 'missed' && 'bg-rose-500/[0.04]',
+                        entry?.status === 'super_fail' &&
+                          'border-red-700/40 bg-red-600/[0.09] dark:bg-red-500/[0.12]',
                       )}
                     >
                       <div className="flex items-center justify-between gap-3">
@@ -114,6 +116,11 @@ export function DayDetailDialog({
 
                         {entry?.status === 'success' ? (
                           <Badge variant="success">Erledigt</Badge>
+                        ) : entry?.status === 'super_fail' ? (
+                          <Badge variant="superFail">
+                            <OctagonAlert className="h-3 w-3" />
+                            Super-Fail
+                          </Badge>
                         ) : entry?.status === 'missed' ? (
                           <Badge variant="missed">Nicht erfolgreich</Badge>
                         ) : (

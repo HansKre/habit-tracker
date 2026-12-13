@@ -53,7 +53,7 @@ export const habitEntries = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     date: text('date').notNull(),
-    status: text('status').$type<'success' | 'missed'>().notNull(),
+    status: text('status').$type<'success' | 'missed' | 'super_fail'>().notNull(),
     note: text('note'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),

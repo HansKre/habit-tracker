@@ -17,11 +17,12 @@ import {
   getMonthWeekdayOffsetMondayFirst,
 } from '@shared/stats';
 import { DayDetailDialog } from '@/components/DayDetailDialog';
+import { WinningStreaksPanel } from '@/components/WinningStreaksPanel';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { HABIT_COLOR_META, HabitIconGlyph } from '@/lib/habit-meta';
+import { HABIT_COLOR_META } from '@/lib/habit-meta';
 import { useYearCalendar } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
@@ -154,6 +155,15 @@ function MonthCalendarCard({
                 (habitOrderIndex.get(b.habitId) ?? Number.MAX_SAFE_INTEGER),
             );
             const isUntracked = sortedEntries.length === 0;
+            const hasSuperFail = sortedEntries.some((entry) => entry.status === 'super_fail');
+            const highlightedHabitEntry =
+              highlightedHabitId !== null
+                ? sortedEntries.find((entry) => entry.habitId === highlightedHabitId)
+                : undefined;
+            const isHighlightedHabitSuccess = highlightedHabitEntry?.status === 'success';
+            const highlightedHabitColor = highlightedHabitId
+              ? HABIT_COLOR_META[habitById.get(highlightedHabitId)?.color ?? 'emerald']
+              : null;
             const isToday = dateKey === todayKey;
 
             const maxVisibleDots = sortedEntries.length > 8 ? 7 : sortedEntries.length;
@@ -177,7 +187,14 @@ function MonthCalendarCard({
                       'flex h-10 flex-col items-center justify-between rounded-lg border p-1 transition-all hover:scale-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       isUntracked
                         ? 'border-dashed border-amber-500/70 bg-amber-500/[0.08] hover:bg-amber-500/15'
-                        : 'border-border bg-card hover:bg-accent/60',
+                        : isHighlightedHabitSuccess && highlightedHabitColor
+                          ? cn(
+                              'bg-emerald-500/[0.12] hover:bg-emerald-500/[0.18]',
+                              highlightedHabitColor.dotBorder,
+                            )
+                          : hasSuperFail
+                            ? 'border-red-500/50 bg-red-500/[0.06] hover:bg-red-500/[0.12]'
+                            : 'border-border bg-card hover:bg-accent/60',
                       isToday && 'ring-2 ring-primary/60',
                     )}
                   >
@@ -207,10 +224,18 @@ function MonthCalendarCard({
                             <span
                               key={entry.habitId}
                               className={cn(
-                                'h-1.5 w-1.5 rounded-full transition-opacity',
+                                'h-1.5 w-1.5 transition-opacity',
                                 entry.status === 'success'
-                                  ? colorMeta.swatch
-                                  : cn('border-[1.5px] bg-background', colorMeta.dotBorder),
+                                  ? cn('rounded-full', colorMeta.swatch)
+                                  : entry.status === 'super_fail'
+                                    ? cn(
+                                        'rotate-45 rounded-[1px] ring-[1.5px] ring-red-600 dark:ring-red-400',
+                                        colorMeta.swatch,
+                                      )
+                                    : cn(
+                                        'rounded-full border-[1.5px] bg-background',
+                                        colorMeta.dotBorder,
+                                      ),
                                 dimmed && 'opacity-20',
                               )}
                             />
@@ -237,20 +262,40 @@ function MonthCalendarCard({
                       {sortedEntries.map((entry) => {
                         const habit = habitById.get(entry.habitId);
                         const colorMeta = HABIT_COLOR_META[habit?.color ?? 'emerald'];
+                        const statusText =
+                          entry.status === 'success'
+                            ? 'Erledigt'
+                            : entry.status === 'super_fail'
+                              ? 'Super-Fail'
+                              : 'Nicht erfolgreich';
                         return (
                           <li key={entry.habitId} className="text-xs">
                             <div className="flex items-center gap-1.5">
                               <span
                                 className={cn(
-                                  'h-2 w-2 shrink-0 rounded-full',
+                                  'h-2 w-2 shrink-0',
                                   entry.status === 'success'
-                                    ? colorMeta.swatch
-                                    : cn('border-[1.5px] bg-background', colorMeta.dotBorder),
+                                    ? cn('rounded-full', colorMeta.swatch)
+                                    : entry.status === 'super_fail'
+                                      ? cn(
+                                          'rotate-45 rounded-[1px] ring-[1.5px] ring-red-600 dark:ring-red-400',
+                                          colorMeta.swatch,
+                                        )
+                                      : cn(
+                                          'rounded-full border-[1.5px] bg-background',
+                                          colorMeta.dotBorder,
+                                        ),
                                 )}
                               />
                               <span className="font-medium">{habit?.name ?? 'Habit'}</span>
-                              <span className="text-muted-foreground">
-                                · {entry.status === 'success' ? 'Erledigt' : 'Nicht erfolgreich'}
+                              <span
+                                className={cn(
+                                  entry.status === 'super_fail'
+                                    ? 'font-semibold text-red-600 dark:text-red-400'
+                                    : 'text-muted-foreground',
+                                )}
+                              >
+                                · {statusText}
                               </span>
                             </div>
                             {entry.note ? (
@@ -304,6 +349,18 @@ export function HistoryPage() {
     () => calculateYearDayStats(selectedYear, todayKey, entriesByDate, activeHabitIds),
     [selectedYear, todayKey, entriesByDate, activeHabitIds],
   );
+
+  const referenceDate =
+    selectedYear === currentYear ? todayKey : `${selectedYear}-12-31`;
+
+  const visibleMonthIndices = useMemo(() => {
+    const allDesc = [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
+    const filtered = allDesc.filter((monthIdx) => {
+      const monthStart = `${selectedYear}-${String(monthIdx + 1).padStart(2, '0')}-01`;
+      return monthStart <= todayKey;
+    });
+    return filtered.length > 0 ? filtered : allDesc;
+  }, [selectedYear, todayKey]);
 
   const selectedDayEntries = selectedDay ? (entriesByDate[selectedDay] ?? []) : [];
 
@@ -416,6 +473,12 @@ export function HistoryPage() {
                     ({yearStats.successRate} %)
                   </span>
                 </p>
+                {yearStats.superFailEntries > 0 ? (
+                  <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                    {yearStats.superFailEntries} Super-Fail
+                    {yearStats.superFailEntries === 1 ? '' : 's'}
+                  </p>
+                ) : null}
               </Card>
 
               <Card className="p-4">
@@ -432,63 +495,17 @@ export function HistoryPage() {
               </Card>
             </div>
 
-            <Card className="p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Legende nach Habit
-                </p>
-                {highlightedHabitId ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 px-2 text-xs"
-                    onClick={() => setHighlightedHabitId(null)}
-                  >
-                    Alle anzeigen
-                  </Button>
-                ) : null}
-              </div>
+            <WinningStreaksPanel
+              habits={habits}
+              entriesByDate={entriesByDate}
+              referenceDate={referenceDate}
+              selectedHabitId={highlightedHabitId}
+              onSelectHabit={setHighlightedHabitId}
+              onSelectDay={setSelectedDay}
+            />
 
-              {habits.length === 0 ? (
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Noch keine Habits angelegt. Lege auf der Tage-Seite deinen ersten Habit an.
-                </p>
-              ) : (
-                <div className="mt-2.5 flex flex-wrap gap-2">
-                  {habits.map((habit) => {
-                    const colorMeta = HABIT_COLOR_META[habit.color];
-                    const isHighlighted = highlightedHabitId === habit.id;
-                    return (
-                      <button
-                        key={habit.id}
-                        type="button"
-                        onClick={() =>
-                          setHighlightedHabitId((prev) => (prev === habit.id ? null : habit.id))
-                        }
-                        aria-pressed={isHighlighted}
-                        className={cn(
-                          'inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium transition-all',
-                          isHighlighted
-                            ? 'border-primary bg-primary/10 text-foreground ring-2 ring-primary/25'
-                            : highlightedHabitId !== null
-                              ? 'border-border bg-card opacity-50 hover:opacity-100'
-                              : 'border-border bg-card hover:bg-accent',
-                        )}
-                      >
-                        <span className={cn('h-2.5 w-2.5 rounded-full', colorMeta.swatch)} />
-                        <HabitIconGlyph
-                          icon={habit.icon}
-                          className={cn('h-3.5 w-3.5', colorMeta.iconText)}
-                        />
-                        <span>{habit.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              <div className="mt-3 flex flex-wrap items-center gap-4 border-t pt-2.5 text-[11px] text-muted-foreground">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
                   Ausgefüllter Punkt = Erledigt
@@ -502,28 +519,35 @@ export function HistoryPage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span
+                    className="h-2 w-2 rotate-45 rounded-[1px] bg-emerald-500 ring-[1.5px] ring-red-600 dark:ring-red-400"
+                    aria-hidden="true"
+                  />
+                  Raute mit rotem Ring = Super-Fail
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
                     className="inline-block h-2.5 w-2.5 rounded-sm border border-dashed border-amber-500/80 bg-amber-500/15"
                     aria-hidden="true"
                   />
                   Keine Habits erfasst
                 </span>
               </div>
-            </Card>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {MONTH_NAMES.map((_, monthIndex0) => (
-                <MonthCalendarCard
-                  key={monthIndex0}
-                  year={selectedYear}
-                  monthIndex0={monthIndex0}
-                  todayKey={todayKey}
-                  habits={habits}
-                  habitById={habitById}
-                  entriesByDate={entriesByDate}
-                  highlightedHabitId={highlightedHabitId}
-                  onSelectDay={setSelectedDay}
-                />
-              ))}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {visibleMonthIndices.map((monthIndex0) => (
+                  <MonthCalendarCard
+                    key={monthIndex0}
+                    year={selectedYear}
+                    monthIndex0={monthIndex0}
+                    todayKey={todayKey}
+                    habits={habits}
+                    habitById={habitById}
+                    entriesByDate={entriesByDate}
+                    highlightedHabitId={highlightedHabitId}
+                    onSelectDay={setSelectedDay}
+                  />
+                ))}
+              </div>
             </div>
           </>
         )}

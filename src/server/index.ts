@@ -32,7 +32,8 @@ export function createApp() {
     return c.text('Not Found', 404);
   });
 
-  app.onError((_err, c) => {
+  app.onError((err, c) => {
+    console.error('Unhandled API error:', err);
     return c.json(
       { error: 'Es ist ein unerwarteter Fehler aufgetreten. Bitte versuche es erneut.' },
       500,

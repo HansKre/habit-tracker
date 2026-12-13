@@ -53,7 +53,7 @@ export function calculateCurrentStreak(
   referenceDate: string,
 ): number {
   const todayStatus = statusByDate.get(referenceDate);
-  if (todayStatus === 'missed') {
+  if (todayStatus === 'missed' || todayStatus === 'super_fail') {
     return 0;
   }
 
@@ -118,7 +118,9 @@ export function calculateHabitStats(
   }));
 
   const completedDays30 = days.filter((d) => d.status === 'success').length;
-  const missedDays30 = days.filter((d) => d.status === 'missed').length;
+  const missedDays30 = days.filter(
+    (d) => d.status === 'missed' || d.status === 'super_fail',
+  ).length;
 
   const createdDateKey = formatUtcMsToDateKey(createdAtMs);
   const daysSinceCreation = Math.max(1, diffDaysBetween(createdDateKey, referenceDate) + 1);
@@ -191,6 +193,27 @@ export function buildDateRange(fromDateKey: string, toDateKey: string): string[]
   return result;
 }
 
+export function buildDescendingDatePage(
+  cursorDate: string,
+  limit: number,
+  minDate: string = MIN_TRACKING_DATE,
+): { dates: string[]; nextCursor: string | null } {
+  if (cursorDate < minDate || limit <= 0) {
+    return { dates: [], nextCursor: null };
+  }
+
+  const dates: string[] = [];
+  let cursor = cursorDate;
+  while (dates.length < limit && cursor >= minDate) {
+    dates.push(cursor);
+    cursor = shiftDateKey(cursor, -1);
+  }
+
+  const oldestDate = dates[dates.length - 1];
+  const nextCursor = oldestDate && oldestDate > minDate ? shiftDateKey(oldestDate, -1) : null;
+  return { dates, nextCursor };
+}
+
 export interface YearDayStatsDto {
   elapsedDays: number;
   trackedDays: number;
@@ -198,6 +221,7 @@ export interface YearDayStatsDto {
   totalEntries: number;
   successEntries: number;
   missedEntries: number;
+  superFailEntries: number;
   successRate: number;
   allCompletedDays: number;
 }
@@ -220,6 +244,7 @@ export function calculateYearDayStats(
       totalEntries: 0,
       successEntries: 0,
       missedEntries: 0,
+      superFailEntries: 0,
       successRate: 0,
       allCompletedDays: 0,
     };
@@ -230,6 +255,7 @@ export function calculateYearDayStats(
   let totalEntries = 0;
   let successEntries = 0;
   let missedEntries = 0;
+  let superFailEntries = 0;
   let allCompletedDays = 0;
 
   for (const date of dates) {
@@ -248,6 +274,8 @@ export function calculateYearDayStats(
         if (daySuccessHabitIds && activeHabitIds.has(entry.habitId)) {
           daySuccessHabitIds.add(entry.habitId);
         }
+      } else if (entry.status === 'super_fail') {
+        superFailEntries += 1;
       } else {
         missedEntries += 1;
       }
@@ -269,7 +297,114 @@ export function calculateYearDayStats(
     totalEntries,
     successEntries,
     missedEntries,
+    superFailEntries,
     successRate,
     allCompletedDays,
+  };
+}
+
+export interface WinningStreakDto {
+  startDate: string;
+  endDate: string;
+  length: number;
+  isCurrent: boolean;
+  isLongest: boolean;
+}
+
+export interface HabitWinningStreaksDto {
+  habitId: string;
+  currentStreak: number;
+  longestStreak: number;
+  totalSuccessDays: number;
+  streaks: WinningStreakDto[];
+}
+
+export function calculateHabitWinningStreaks(
+  habitId: string,
+  entriesByDate: Record<string, ReadonlyArray<{ habitId: string; status: EntryStatus }>>,
+  referenceDate: string,
+): HabitWinningStreaksDto {
+  const successDates: string[] = [];
+  let referenceDayStatus: EntryStatus | null = null;
+
+  for (const [date, entries] of Object.entries(entriesByDate)) {
+    if (date > referenceDate) {
+      continue;
+    }
+    const match = entries.find((entry) => entry.habitId === habitId);
+    if (!match) {
+      continue;
+    }
+    if (date === referenceDate) {
+      referenceDayStatus = match.status;
+    }
+    if (match.status === 'success') {
+      successDates.push(date);
+    }
+  }
+
+  successDates.sort();
+
+  if (successDates.length === 0) {
+    return {
+      habitId,
+      currentStreak: 0,
+      longestStreak: 0,
+      totalSuccessDays: 0,
+      streaks: [],
+    };
+  }
+
+  const rawRuns: Array<{ startDate: string; endDate: string; length: number }> = [];
+  let runStart = successDates[0]!;
+  let runEnd = successDates[0]!;
+  let runLength = 1;
+
+  for (let i = 1; i < successDates.length; i++) {
+    const curr = successDates[i]!;
+    if (shiftDateKey(runEnd, 1) === curr) {
+      runEnd = curr;
+      runLength += 1;
+    } else {
+      rawRuns.push({ startDate: runStart, endDate: runEnd, length: runLength });
+      runStart = curr;
+      runEnd = curr;
+      runLength = 1;
+    }
+  }
+  rawRuns.push({ startDate: runStart, endDate: runEnd, length: runLength });
+
+  let longestStreak = 0;
+  for (const run of rawRuns) {
+    if (run.length > longestStreak) {
+      longestStreak = run.length;
+    }
+  }
+
+  const yesterday = shiftDateKey(referenceDate, -1);
+  const brokenToday = referenceDayStatus === 'missed' || referenceDayStatus === 'super_fail';
+  let currentStreak = 0;
+
+  const streaks: WinningStreakDto[] = rawRuns.map((run) => {
+    const isCurrent =
+      run.endDate === referenceDate || (run.endDate === yesterday && !brokenToday);
+    if (isCurrent) {
+      currentStreak = run.length;
+    }
+    return {
+      startDate: run.startDate,
+      endDate: run.endDate,
+      length: run.length,
+      isCurrent,
+      isLongest: longestStreak > 0 && run.length === longestStreak,
+    };
+  });
+
+  return {
+    habitId,
+    currentStreak,
+    longestStreak,
+    totalSuccessDays: successDates.length,
+    streaks,
   };
 }

@@ -403,8 +403,18 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     const trackedA = (await trackedARes.json()) as {
       countsByDate: Record<string, { total: number; success: number; missed: number }>;
     };
-    expect(trackedA.countsByDate['2026-01-15']).toEqual({ total: 1, success: 1, missed: 0 });
-    expect(trackedA.countsByDate['2026-02-01']).toEqual({ total: 1, success: 1, missed: 0 });
+    expect(trackedA.countsByDate['2026-01-15']).toEqual({
+      total: 1,
+      success: 1,
+      missed: 0,
+      superFail: 0,
+    });
+    expect(trackedA.countsByDate['2026-02-01']).toEqual({
+      total: 1,
+      success: 1,
+      missed: 0,
+      superFail: 0,
+    });
 
     const trackedBRes = await app.request(
       '/api/habits/tracked-dates?from=2026-01-01&to=2026-12-31',
@@ -478,5 +488,104 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     };
     expect(trackedAfterDelete.countsByDate['2026-01-15']).toBeUndefined();
     expect(trackedAfterDelete.countsByDate['2026-02-01']).toBeDefined();
+  });
+
+  it('supports super_fail entries and paginated descending /api/habits/days with user isolation', async () => {
+    const csrfHeaders = {
+      Origin: TEST_ORIGIN,
+      'X-Requested-With': 'fetch',
+      'Content-Type': 'application/json',
+    };
+
+    const cookieA = await seedUserSession('sub-days-a', 'days-a@example.com', 'Days Alice');
+    const cookieB = await seedUserSession('sub-days-b', 'days-b@example.com', 'Days Bob');
+
+    const createHabitRes = await app.request(
+      '/api/habits',
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookieA },
+        body: JSON.stringify({ name: 'Kein Zucker', icon: 'leaf', color: 'emerald' }),
+      },
+      env,
+    );
+    expect(createHabitRes.status).toBe(201);
+    const { habit } = (await createHabitRes.json()) as { habit: { id: string } };
+
+    const superFailRes = await app.request(
+      `/api/habits/${habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookieA },
+        body: JSON.stringify({
+          date: '2026-01-03',
+          status: 'super_fail',
+          note: 'Eisbecher eskaliert',
+        }),
+      },
+      env,
+    );
+    expect(superFailRes.status).toBe(200);
+    const superFailBody = (await superFailRes.json()) as {
+      entry: { status: string; note: string | null };
+    };
+    expect(superFailBody.entry.status).toBe('super_fail');
+    expect(superFailBody.entry.note).toBe('Eisbecher eskaliert');
+
+    await app.request(
+      `/api/habits/${habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookieA },
+        body: JSON.stringify({
+          date: '2026-01-01',
+          status: 'success',
+        }),
+      },
+      env,
+    );
+
+    const page1Res = await app.request(
+      '/api/habits/days?cursor=2026-01-05&limit=3&minDate=2026-01-01',
+      { headers: { Cookie: cookieA } },
+      env,
+    );
+    expect(page1Res.status).toBe(200);
+    const page1 = (await page1Res.json()) as {
+      habits: Array<{ id: string }>;
+      days: Array<{
+        date: string;
+        entries: Record<string, { status: string; note: string | null }>;
+      }>;
+      nextCursor: string | null;
+    };
+
+    expect(page1.habits).toHaveLength(1);
+    expect(page1.days.map((d) => d.date)).toEqual(['2026-01-05', '2026-01-04', '2026-01-03']);
+    expect(page1.days[0]?.entries).toEqual({});
+    expect(page1.days[2]?.entries[habit.id]?.status).toBe('super_fail');
+    expect(page1.days[2]?.entries[habit.id]?.note).toBe('Eisbecher eskaliert');
+    expect(page1.nextCursor).toBe('2026-01-02');
+
+    const page2Res = await app.request(
+      `/api/habits/days?cursor=${page1.nextCursor}&limit=3&minDate=2026-01-01`,
+      { headers: { Cookie: cookieA } },
+      env,
+    );
+    expect(page2Res.status).toBe(200);
+    const page2 = (await page2Res.json()) as typeof page1;
+    expect(page2.days.map((d) => d.date)).toEqual(['2026-01-02', '2026-01-01']);
+    expect(page2.days[1]?.entries[habit.id]?.status).toBe('success');
+    expect(page2.nextCursor).toBeNull();
+
+    const userBDaysRes = await app.request(
+      '/api/habits/days?cursor=2026-01-05&limit=3&minDate=2026-01-01',
+      { headers: { Cookie: cookieB } },
+      env,
+    );
+    expect(userBDaysRes.status).toBe(200);
+    const userBDays = (await userBDaysRes.json()) as typeof page1;
+    expect(userBDays.habits).toHaveLength(0);
+    expect(userBDays.days.every((d) => Object.keys(d.entries).length === 0)).toBe(true);
   });
 });

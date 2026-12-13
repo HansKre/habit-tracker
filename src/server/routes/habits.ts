@@ -4,15 +4,18 @@ import { z } from 'zod';
 import {
   calendarQuerySchema,
   createHabitSchema,
+  daysFeedQuerySchema,
   deleteEntryQuerySchema,
   entriesQuerySchema,
   HABIT_COLORS,
   HABIT_ICONS,
+  MIN_TRACKING_DATE,
   todayQuerySchema,
   trackedDatesQuerySchema,
   updateHabitSchema,
   upsertEntrySchema,
   type CalendarEntryDto,
+  type DayFeedItemDto,
   type EntryStatus,
   type HabitColor,
   type HabitDto,
@@ -22,6 +25,7 @@ import {
   type TrackedDateSummaryDto,
 } from '@shared/schemas';
 import {
+  buildDescendingDatePage,
   calculateCurrentStreak,
   calculateHabitStats,
   getUtcDateKey,
@@ -158,6 +162,71 @@ export const habitRoutes = new Hono<AppEnv>()
 
     return c.json({ date: referenceDate, habits: result }, 200);
   })
+  .get('/days', validate('query', daysFeedQuerySchema), async (c) => {
+    const user = c.var.user!;
+    const { cursor, limit, minDate } = c.req.valid('query');
+    const fromDate = cursor ?? getUtcDateKey();
+    const effectiveMinDate = minDate ?? MIN_TRACKING_DATE;
+
+    const activeHabits = await c.var.db
+      .select()
+      .from(habits)
+      .where(and(eq(habits.userId, user.id), isNull(habits.archivedAt)))
+      .orderBy(asc(habits.createdAt));
+
+    const habitDtos = activeHabits.map(toHabitDto);
+    const { dates, nextCursor } = buildDescendingDatePage(fromDate, limit, effectiveMinDate);
+
+    if (dates.length === 0) {
+      return c.json(
+        {
+          habits: habitDtos,
+          days: [] as DayFeedItemDto[],
+          nextCursor: null,
+        },
+        200,
+      );
+    }
+
+    const oldestDate = dates[dates.length - 1]!;
+    const activeHabitIds = activeHabits.map((h) => h.id);
+
+    const entryRows =
+      activeHabitIds.length > 0
+        ? await c.var.db
+            .select()
+            .from(habitEntries)
+            .where(
+              and(
+                eq(habitEntries.userId, user.id),
+                inArray(habitEntries.habitId, activeHabitIds),
+                gte(habitEntries.date, oldestDate),
+                lte(habitEntries.date, fromDate),
+              ),
+            )
+        : [];
+
+    const entriesByDateMap = new Map<string, Record<string, HabitEntryDto>>();
+    for (const row of entryRows) {
+      const record = entriesByDateMap.get(row.date) ?? {};
+      record[row.habitId] = toEntryDto(row);
+      entriesByDateMap.set(row.date, record);
+    }
+
+    const days: DayFeedItemDto[] = dates.map((date) => ({
+      date,
+      entries: entriesByDateMap.get(date) ?? {},
+    }));
+
+    return c.json(
+      {
+        habits: habitDtos,
+        days,
+        nextCursor,
+      },
+      200,
+    );
+  })
   .get('/tracked-dates', validate('query', trackedDatesQuerySchema), async (c) => {
     const user = c.var.user!;
     const { from, to } = c.req.valid('query');
@@ -178,10 +247,17 @@ export const habitRoutes = new Hono<AppEnv>()
 
     const countsByDate: Record<string, TrackedDateSummaryDto> = {};
     for (const row of rows) {
-      const existing = countsByDate[row.date] ?? { total: 0, success: 0, missed: 0 };
+      const existing = countsByDate[row.date] ?? {
+        total: 0,
+        success: 0,
+        missed: 0,
+        superFail: 0,
+      };
       existing.total += 1;
       if (row.status === 'success') {
         existing.success += 1;
+      } else if (row.status === 'super_fail') {
+        existing.superFail += 1;
       } else {
         existing.missed += 1;
       }
