@@ -7,6 +7,7 @@ import {
   Navigate,
   Outlet,
 } from '@tanstack/react-router';
+import { isValidDateKey } from '@shared/schemas';
 import { AppShell } from '@/components/AppShell';
 import { useCurrentUser } from '@/lib/queries';
 
@@ -85,6 +86,12 @@ const loginRoute = createRoute({
 const todayRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
+  validateSearch: (search: Record<string, unknown>): { date?: string } => {
+    if (typeof search.date === 'string' && isValidDateKey(search.date)) {
+      return { date: search.date };
+    }
+    return {};
+  },
   component: () => <ProtectedShell>{() => <TodayPage />}</ProtectedShell>,
 });
 

@@ -7,9 +7,15 @@ import {
   type EntryStatus,
 } from '@shared/schemas';
 import {
+  buildDateRange,
+  buildMonthDateKeys,
   calculateCurrentStreak,
   calculateHabitStats,
   calculateLongestStreak,
+  calculateYearDayStats,
+  clampTrackingDate,
+  getDaysInMonth,
+  getMonthWeekdayOffsetMondayFirst,
   shiftDateKey,
 } from '@shared/stats';
 
@@ -59,6 +65,25 @@ describe('shared schemas & date validation', () => {
         status: 'invalid',
       }).success,
     ).toBe(false);
+
+    const omittedNote = upsertEntrySchema.safeParse({
+      date: '2026-11-23',
+      status: 'success',
+    });
+    expect(omittedNote.success).toBe(true);
+    if (omittedNote.success) {
+      expect(omittedNote.data.note).toBeUndefined();
+    }
+
+    const clearedNote = upsertEntrySchema.safeParse({
+      date: '2026-11-23',
+      status: 'success',
+      note: '   ',
+    });
+    expect(clearedNote.success).toBe(true);
+    if (clearedNote.success) {
+      expect(clearedNote.data.note).toBeNull();
+    }
   });
 });
 
@@ -116,5 +141,57 @@ describe('streak and 30-day statistics calculation', () => {
     expect(result.stats.missedDays30).toBe(1);
     expect(result.stats.trackedWindowDays).toBe(10);
     expect(result.stats.successRate30Days).toBe(40);
+  });
+});
+
+describe('day-based calendar and annual statistics helpers', () => {
+  it('clamps tracking dates to [2026-01-01, today]', () => {
+    expect(clampTrackingDate('2025-12-31', '2026-05-10')).toBe('2026-01-01');
+    expect(clampTrackingDate('2026-05-11', '2026-05-10')).toBe('2026-05-10');
+    expect(clampTrackingDate('2026-03-15', '2026-05-10')).toBe('2026-03-15');
+  });
+
+  it('computes month lengths, Monday-first offsets, and date ranges', () => {
+    expect(getDaysInMonth(2026, 1)).toBe(28);
+    expect(getDaysInMonth(2024, 1)).toBe(29);
+    // 2026-01-01 is a Thursday -> Mon=0, Tue=1, Wed=2, Thu=3
+    expect(getMonthWeekdayOffsetMondayFirst(2026, 0)).toBe(3);
+
+    const janKeys = buildMonthDateKeys(2026, 0);
+    expect(janKeys).toHaveLength(31);
+    expect(janKeys[0]).toBe('2026-01-01');
+    expect(janKeys[30]).toBe('2026-01-31');
+
+    expect(buildDateRange('2026-01-30', '2026-02-02')).toEqual([
+      '2026-01-30',
+      '2026-01-31',
+      '2026-02-01',
+      '2026-02-02',
+    ]);
+  });
+
+  it('calculates annual day-based stats excluding future days', () => {
+    const activeHabitIds = new Set(['h1', 'h2']);
+    const entriesByDate = {
+      '2026-01-01': [
+        { habitId: 'h1', status: 'success' as const },
+        { habitId: 'h2', status: 'success' as const },
+      ],
+      '2026-01-03': [
+        { habitId: 'h1', status: 'success' as const },
+        { habitId: 'h2', status: 'missed' as const },
+      ],
+      '2026-01-10': [{ habitId: 'h1', status: 'success' as const }],
+    };
+
+    const stats = calculateYearDayStats(2026, '2026-01-05', entriesByDate, activeHabitIds);
+    expect(stats.elapsedDays).toBe(5);
+    expect(stats.trackedDays).toBe(2);
+    expect(stats.untrackedDays).toBe(3);
+    expect(stats.totalEntries).toBe(4);
+    expect(stats.successEntries).toBe(3);
+    expect(stats.missedEntries).toBe(1);
+    expect(stats.successRate).toBe(75);
+    expect(stats.allCompletedDays).toBe(1);
   });
 });

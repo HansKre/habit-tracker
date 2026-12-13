@@ -1,17 +1,24 @@
 import { lazy, Suspense, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { CalendarCheck2, Plus, Sparkles } from 'lucide-react';
-import type { EntryStatus, HabitDto } from '@shared/schemas';
-import { formatLocalDateKey } from '@shared/stats';
+import { useNavigate, useSearch } from '@tanstack/react-router';
+import { AnimatePresence } from 'framer-motion';
+import { AlertCircle, CalendarCheck2, Plus } from 'lucide-react';
+import { MIN_TRACKING_DATE, type EntryStatus, type HabitDto } from '@shared/schemas';
+import { clampTrackingDate, formatLocalDateKey } from '@shared/stats';
+import { DayNavigator } from '@/components/DayNavigator';
 import { HabitTodayCard } from '@/components/HabitTodayCard';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import {
+  useDeleteHabit,
+  useDeleteHabitEntry,
+  useTodayHabits,
+  useTrackedDates,
+  useUpsertHabitEntry,
+} from '@/lib/queries';
 
 const HabitFormDialog = lazy(() =>
   import('@/components/HabitFormDialog').then((mod) => ({ default: mod.HabitFormDialog })),
 );
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { useDeleteHabit, useTodayHabits, useUpsertHabitEntry } from '@/lib/queries';
 
 function formatGermanDateHeading(dateKey: string): string {
   const [y, m, d] = dateKey.split('-').map(Number);
@@ -26,17 +33,36 @@ function formatGermanDateHeading(dateKey: string): string {
 
 export function TodayPage() {
   const todayKey = formatLocalDateKey();
-  const { data, isLoading, isError, error, refetch } = useTodayHabits(todayKey);
-  const upsertEntry = useUpsertHabitEntry(todayKey);
+  const search = useSearch({ from: '/' });
+  const navigate = useNavigate();
+
+  const selectedDate = clampTrackingDate(search.date ?? todayKey, todayKey, MIN_TRACKING_DATE);
+
+  const { data, isLoading, isError, error, refetch } = useTodayHabits(selectedDate);
+  const trackedQuery = useTrackedDates(
+    MIN_TRACKING_DATE > todayKey ? todayKey : MIN_TRACKING_DATE,
+    todayKey,
+  );
+  const upsertEntry = useUpsertHabitEntry(selectedDate);
+  const deleteEntry = useDeleteHabitEntry(selectedDate);
   const archiveHabit = useDeleteHabit();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<HabitDto | null>(null);
 
   const habits = data?.habits ?? [];
-  const completedCount = habits.filter((h) => h.todayEntry?.status === 'success').length;
-  const totalCount = habits.length;
-  const progressPercent = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+  const countsByDate = trackedQuery.data?.countsByDate ?? {};
+  const isUntrackedDay =
+    habits.length > 0 && !isLoading && !isError && habits.every((h) => !h.todayEntry);
+
+  function handleSelectDate(nextDate: string) {
+    const clamped = clampTrackingDate(nextDate, todayKey, MIN_TRACKING_DATE);
+    void navigate({
+      to: '/',
+      search: clamped === todayKey ? {} : { date: clamped },
+      replace: true,
+    });
+  }
 
   function openCreateDialog() {
     setEditingHabit(null);
@@ -48,8 +74,26 @@ export function TodayPage() {
     setDialogOpen(true);
   }
 
-  function handleSetStatus(habitId: string, status: EntryStatus) {
-    upsertEntry.mutate({ habitId, status });
+  function handleSetStatus(habitId: string, status: EntryStatus, note?: string | null) {
+    upsertEntry.mutate({
+      habitId,
+      status,
+      ...(note !== undefined ? { note } : {}),
+      feedback: 'status',
+    });
+  }
+
+  function handleSaveNote(habitId: string, status: EntryStatus, note: string | null) {
+    upsertEntry.mutate({
+      habitId,
+      status,
+      note,
+      feedback: 'note',
+    });
+  }
+
+  function handleResetEntry(habitId: string) {
+    deleteEntry.mutate({ habitId });
   }
 
   function handleArchive(habitId: string) {
@@ -61,9 +105,11 @@ export function TodayPage() {
       <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm font-medium capitalize text-primary">
-            {formatGermanDateHeading(todayKey)}
+            {formatGermanDateHeading(selectedDate)}
           </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">Deine Habits heute</h1>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+            {selectedDate === todayKey ? 'Deine Habits heute' : 'Habits erfassen'}
+          </h1>
         </div>
 
         <Button onClick={openCreateDialog} className="w-full sm:w-auto">
@@ -72,33 +118,22 @@ export function TodayPage() {
         </Button>
       </section>
 
-      {totalCount > 0 ? (
-        <Card className="p-4 sm:p-5">
-          <div className="flex items-center justify-between text-sm">
-            <span className="font-medium text-muted-foreground">Tagesfortschritt</span>
-            <span className="font-semibold">
-              {completedCount} von {totalCount} erledigt ({progressPercent} %)
-            </span>
-          </div>
-          <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-secondary">
-            <motion.div
-              className="h-full rounded-full bg-primary"
-              initial={false}
-              animate={{ width: `${progressPercent}%` }}
-              transition={{ duration: 0.3, ease: 'easeOut' }}
-            />
-          </div>
-          {completedCount === totalCount && totalCount > 0 ? (
-            <motion.p
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="mt-2.5 flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400"
-            >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              Alle Habits für heute erledigt — stark drangeblieben!
-            </motion.p>
-          ) : null}
-        </Card>
+      <DayNavigator
+        selectedDate={selectedDate}
+        todayKey={todayKey}
+        minDate={MIN_TRACKING_DATE}
+        countsByDate={countsByDate}
+        onSelectDate={handleSelectDate}
+      />
+
+      {isUntrackedDay ? (
+        <div
+          role="status"
+          className="flex items-center gap-2.5 rounded-xl border border-dashed border-amber-500/70 bg-amber-500/[0.08] px-4 py-3 text-sm text-amber-800 dark:text-amber-300"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Für diesen Tag wurden noch keine Habits erfasst.</span>
+        </div>
       ) : null}
 
       {isLoading ? (
@@ -139,12 +174,16 @@ export function TodayPage() {
           <AnimatePresence initial={false}>
             {habits.map((habit, index) => (
               <HabitTodayCard
-                key={habit.id}
+                key={`${habit.id}-${selectedDate}`}
                 habit={habit}
+                selectedDate={selectedDate}
                 index={index}
                 onSetStatus={handleSetStatus}
+                onSaveNote={handleSaveNote}
+                onResetEntry={handleResetEntry}
                 onEdit={openEditDialog}
                 onArchive={handleArchive}
+                isSaving={upsertEntry.isPending || deleteEntry.isPending}
               />
             ))}
           </AnimatePresence>

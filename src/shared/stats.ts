@@ -1,4 +1,10 @@
-import type { EntryStatus, HabitDayCellDto, HabitEntryDto, HabitStatsDto } from './schemas';
+import {
+  MIN_TRACKING_DATE,
+  type EntryStatus,
+  type HabitDayCellDto,
+  type HabitEntryDto,
+  type HabitStatsDto,
+} from './schemas';
 
 const MS_PER_DAY = 86_400_000;
 
@@ -133,5 +139,137 @@ export function calculateHabitStats(
       missedDays30,
       trackedWindowDays,
     },
+  };
+}
+
+export function clampTrackingDate(
+  dateKey: string,
+  maxDateKey: string,
+  minDateKey: string = MIN_TRACKING_DATE,
+): string {
+  if (minDateKey > maxDateKey) {
+    return maxDateKey;
+  }
+  if (dateKey < minDateKey) {
+    return minDateKey;
+  }
+  if (dateKey > maxDateKey) {
+    return maxDateKey;
+  }
+  return dateKey;
+}
+
+export function getDaysInMonth(year: number, monthIndex0: number): number {
+  return new Date(Date.UTC(year, monthIndex0 + 1, 0)).getUTCDate();
+}
+
+export function getMonthWeekdayOffsetMondayFirst(year: number, monthIndex0: number): number {
+  const utcDay = new Date(Date.UTC(year, monthIndex0, 1)).getUTCDay();
+  return (utcDay + 6) % 7;
+}
+
+export function buildMonthDateKeys(year: number, monthIndex0: number): string[] {
+  const days = getDaysInMonth(year, monthIndex0);
+  const monthStr = String(monthIndex0 + 1).padStart(2, '0');
+  const result: string[] = [];
+  for (let day = 1; day <= days; day++) {
+    result.push(`${year}-${monthStr}-${String(day).padStart(2, '0')}`);
+  }
+  return result;
+}
+
+export function buildDateRange(fromDateKey: string, toDateKey: string): string[] {
+  if (fromDateKey > toDateKey) {
+    return [];
+  }
+  const result: string[] = [];
+  let cursor = fromDateKey;
+  while (cursor <= toDateKey) {
+    result.push(cursor);
+    cursor = shiftDateKey(cursor, 1);
+  }
+  return result;
+}
+
+export interface YearDayStatsDto {
+  elapsedDays: number;
+  trackedDays: number;
+  untrackedDays: number;
+  totalEntries: number;
+  successEntries: number;
+  missedEntries: number;
+  successRate: number;
+  allCompletedDays: number;
+}
+
+export function calculateYearDayStats(
+  year: number,
+  todayKey: string,
+  entriesByDate: Record<string, ReadonlyArray<{ habitId: string; status: EntryStatus }>>,
+  activeHabitIds: ReadonlySet<string>,
+): YearDayStatsDto {
+  const start = `${year}-01-01`;
+  const yearEnd = `${year}-12-31`;
+  const end = todayKey < yearEnd ? todayKey : yearEnd;
+
+  if (end < start) {
+    return {
+      elapsedDays: 0,
+      trackedDays: 0,
+      untrackedDays: 0,
+      totalEntries: 0,
+      successEntries: 0,
+      missedEntries: 0,
+      successRate: 0,
+      allCompletedDays: 0,
+    };
+  }
+
+  const dates = buildDateRange(start, end);
+  let trackedDays = 0;
+  let totalEntries = 0;
+  let successEntries = 0;
+  let missedEntries = 0;
+  let allCompletedDays = 0;
+
+  for (const date of dates) {
+    const entries = entriesByDate[date];
+    if (!entries || entries.length === 0) {
+      continue;
+    }
+
+    trackedDays += 1;
+    const daySuccessHabitIds: Set<string> | null = activeHabitIds.size > 0 ? new Set() : null;
+
+    for (const entry of entries) {
+      totalEntries += 1;
+      if (entry.status === 'success') {
+        successEntries += 1;
+        if (daySuccessHabitIds && activeHabitIds.has(entry.habitId)) {
+          daySuccessHabitIds.add(entry.habitId);
+        }
+      } else {
+        missedEntries += 1;
+      }
+    }
+
+    if (daySuccessHabitIds && daySuccessHabitIds.size === activeHabitIds.size) {
+      allCompletedDays += 1;
+    }
+  }
+
+  const elapsedDays = dates.length;
+  const untrackedDays = elapsedDays - trackedDays;
+  const successRate = totalEntries > 0 ? Math.round((successEntries / totalEntries) * 100) : 0;
+
+  return {
+    elapsedDays,
+    trackedDays,
+    untrackedDays,
+    totalEntries,
+    successEntries,
+    missedEntries,
+    successRate,
+    allCompletedDays,
   };
 }

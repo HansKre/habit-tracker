@@ -13,8 +13,8 @@ interface AppShellProps {
 }
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Heute', icon: CalendarCheck2 },
-  { to: '/history', label: 'Historie', icon: BarChart3 },
+  { to: '/', label: 'Tage', icon: CalendarCheck2 },
+  { to: '/history', label: 'Statistik', icon: BarChart3 },
   { to: '/settings', label: 'Einstellungen', icon: Settings },
 ] as const;
 
@@ -32,7 +32,7 @@ export function AppShell({ user, children }: AppShellProps) {
   return (
     <div className="min-h-screen bg-background pb-20 sm:pb-8">
       <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-6">
             <Link to="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
@@ -93,7 +93,7 @@ export function AppShell({ user, children }: AppShellProps) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">{children}</main>
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">{children}</main>
 
       <nav
         aria-label="Mobile Navigation"

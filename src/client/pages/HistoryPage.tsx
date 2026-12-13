@@ -1,13 +1,45 @@
-import { motion } from 'framer-motion';
-import { BarChart3, Flame, Percent, Trophy } from 'lucide-react';
-import type { HabitDto } from '@shared/schemas';
-import { formatLocalDateKey } from '@shared/stats';
+import { useMemo, useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import {
+  AlertCircle,
+  BarChart3,
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Sparkles,
+} from 'lucide-react';
+import { MIN_TRACKING_DATE, type CalendarEntryDto, type HabitDto } from '@shared/schemas';
+import {
+  buildMonthDateKeys,
+  calculateYearDayStats,
+  formatLocalDateKey,
+  getMonthWeekdayOffsetMondayFirst,
+} from '@shared/stats';
+import { DayDetailDialog } from '@/components/DayDetailDialog';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { HABIT_COLOR_META, HabitIconGlyph } from '@/lib/habit-meta';
-import { useHabitHistory, useHabitsList } from '@/lib/queries';
+import { useYearCalendar } from '@/lib/queries';
 import { cn } from '@/lib/utils';
+
+const WEEKDAYS_MON_FIRST = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'] as const;
+const MONTH_NAMES = [
+  'Januar',
+  'Februar',
+  'März',
+  'April',
+  'Mai',
+  'Juni',
+  'Juli',
+  'August',
+  'September',
+  'Oktober',
+  'November',
+  'Dezember',
+] as const;
 
 function formatShortGermanDate(dateKey: string): string {
   const [y, m, d] = dateKey.split('-').map(Number);
@@ -19,176 +51,494 @@ function formatShortGermanDate(dateKey: string): string {
   }).format(date);
 }
 
-function HabitHistoryCard({ habit, todayKey, index }: { habit: HabitDto; todayKey: string; index: number }) {
-  const { data, isLoading, isError } = useHabitHistory(habit.id, todayKey, 30);
-  const colorMeta = HABIT_COLOR_META[habit.color];
+interface MonthCalendarCardProps {
+  year: number;
+  monthIndex0: number;
+  todayKey: string;
+  habits: HabitDto[];
+  habitById: ReadonlyMap<string, HabitDto>;
+  entriesByDate: Record<string, CalendarEntryDto[]>;
+  highlightedHabitId: string | null;
+  onSelectDay: (dateKey: string) => void;
+}
+
+function MonthCalendarCard({
+  year,
+  monthIndex0,
+  todayKey,
+  habits,
+  habitById,
+  entriesByDate,
+  highlightedHabitId,
+  onSelectDay,
+}: MonthCalendarCardProps) {
+  const monthDays = useMemo(() => buildMonthDateKeys(year, monthIndex0), [year, monthIndex0]);
+  const offset = useMemo(
+    () => getMonthWeekdayOffsetMondayFirst(year, monthIndex0),
+    [year, monthIndex0],
+  );
+  const habitOrderIndex = useMemo(() => {
+    const map = new Map<string, number>();
+    habits.forEach((habit, idx) => map.set(habit.id, idx));
+    return map;
+  }, [habits]);
+
+  const monthStats = useMemo(() => {
+    let elapsed = 0;
+    let tracked = 0;
+    for (const dateKey of monthDays) {
+      if (dateKey >= MIN_TRACKING_DATE && dateKey <= todayKey) {
+        elapsed += 1;
+        if ((entriesByDate[dateKey]?.length ?? 0) > 0) {
+          tracked += 1;
+        }
+      }
+    }
+    return { elapsed, tracked, untracked: elapsed - tracked };
+  }, [monthDays, todayKey, entriesByDate]);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, delay: Math.min(index * 0.05, 0.25) }}
-    >
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center gap-3">
-            <div
-              className={cn(
-                'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
-                colorMeta.iconBg,
-                colorMeta.iconText,
-              )}
-            >
-              <HabitIconGlyph icon={habit.icon} className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <CardTitle className="truncate text-base">{habit.name}</CardTitle>
-              {habit.description ? (
-                <p className="truncate text-xs text-muted-foreground">{habit.description}</p>
+    <Card>
+      <CardHeader className="pb-2.5 pt-4">
+        <div className="flex items-baseline justify-between gap-2">
+          <CardTitle className="text-base font-semibold">{MONTH_NAMES[monthIndex0]}</CardTitle>
+          {monthStats.elapsed > 0 ? (
+            <span className="text-[11px] text-muted-foreground tabular-nums">
+              {monthStats.tracked}/{monthStats.elapsed} erfasst
+              {monthStats.untracked > 0 ? (
+                <span className="text-amber-600 dark:text-amber-400">
+                  {' '}
+                  · {monthStats.untracked} offen
+                </span>
               ) : null}
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent className="space-y-4">
-          {isLoading ? (
-            <div className="h-24 animate-pulse rounded-xl bg-muted/60" />
-          ) : isError || !data ? (
-            <p className="text-sm text-destructive">Verlauf konnte nicht geladen werden.</p>
+            </span>
           ) : (
-            <>
-              <div className="grid grid-cols-3 gap-2.5">
-                <div className="rounded-xl border bg-muted/35 p-3">
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Flame className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
-                    Aktuell
-                  </div>
-                  <p className="mt-1 text-lg font-bold tracking-tight">
-                    {data.stats.currentStreak}{' '}
-                    <span className="text-xs font-normal text-muted-foreground">
-                      {data.stats.currentStreak === 1 ? 'Tag' : 'Tage'}
-                    </span>
-                  </p>
-                </div>
-
-                <div className="rounded-xl border bg-muted/35 p-3">
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Trophy className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                    Rekord
-                  </div>
-                  <p className="mt-1 text-lg font-bold tracking-tight">
-                    {data.stats.longestStreak}{' '}
-                    <span className="text-xs font-normal text-muted-foreground">
-                      {data.stats.longestStreak === 1 ? 'Tag' : 'Tage'}
-                    </span>
-                  </p>
-                </div>
-
-                <div className="rounded-xl border bg-muted/35 p-3">
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Percent className="h-3.5 w-3.5 text-sky-500" aria-hidden="true" />
-                    30-Tage-Quote
-                  </div>
-                  <p className="mt-1 text-lg font-bold tracking-tight">
-                    {data.stats.successRate30Days} %
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
-                  <span>Letzte 30 Tage</span>
-                  <span>
-                    {data.stats.completedDays30} erledigt · {data.stats.missedDays30} verpasst
-                  </span>
-                </div>
-
-                <div
-                  className="grid grid-cols-10 gap-1.5 sm:grid-cols-[repeat(15,minmax(0,1fr))]"
-                  role="list"
-                  aria-label={`30-Tage-Verlauf für ${habit.name}`}
-                >
-                  {data.days.map((day) => {
-                    const statusLabel =
-                      day.status === 'success'
-                        ? 'Erledigt'
-                        : day.status === 'missed'
-                          ? 'Nicht erfolgreich'
-                          : 'Offen';
-                    return (
-                      <Tooltip key={day.date}>
-                        <TooltipTrigger asChild>
-                          <button
-                            type="button"
-                            role="listitem"
-                            aria-label={`${formatShortGermanDate(day.date)}: ${statusLabel}`}
-                            className={cn(
-                              'h-7 w-full rounded-md border transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                              day.status === 'success' &&
-                                'border-emerald-600/30 bg-emerald-500 text-white dark:bg-emerald-500/85',
-                              day.status === 'missed' &&
-                                'border-rose-500/30 bg-rose-500/20 text-rose-700 dark:bg-rose-500/25 dark:text-rose-300',
-                              day.status === 'open' && 'border-border bg-muted/50',
-                            )}
-                          />
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <span className="font-medium">{formatShortGermanDate(day.date)}</span> ·{' '}
-                          {statusLabel}
-                        </TooltipContent>
-                      </Tooltip>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
+            <span className="text-[11px] text-muted-foreground">Zukunft</span>
           )}
-        </CardContent>
-      </Card>
-    </motion.div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="pb-4">
+        <div className="mb-1 grid grid-cols-7 gap-1 text-center text-[10px] font-medium text-muted-foreground">
+          {WEEKDAYS_MON_FIRST.map((day) => (
+            <div key={day} className="py-0.5">
+              {day}
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-7 gap-1">
+          {Array.from({ length: offset }).map((_, idx) => (
+            <div key={`pad-${idx}`} aria-hidden="true" />
+          ))}
+
+          {monthDays.map((dateKey) => {
+            const dayNumber = Number(dateKey.slice(8, 10));
+            const isOutOfRange = dateKey < MIN_TRACKING_DATE || dateKey > todayKey;
+
+            if (isOutOfRange) {
+              return (
+                <div
+                  key={dateKey}
+                  className="flex h-10 flex-col items-center justify-start rounded-lg border border-transparent p-1 text-[11px] text-muted-foreground/35"
+                >
+                  <span className="leading-none tabular-nums">{dayNumber}</span>
+                </div>
+              );
+            }
+
+            const rawEntries = entriesByDate[dateKey] ?? [];
+            const sortedEntries = [...rawEntries].sort(
+              (a, b) =>
+                (habitOrderIndex.get(a.habitId) ?? Number.MAX_SAFE_INTEGER) -
+                (habitOrderIndex.get(b.habitId) ?? Number.MAX_SAFE_INTEGER),
+            );
+            const isUntracked = sortedEntries.length === 0;
+            const isToday = dateKey === todayKey;
+
+            const maxVisibleDots = sortedEntries.length > 8 ? 7 : sortedEntries.length;
+            const visibleEntries = sortedEntries.slice(0, maxVisibleDots);
+            const overflowCount = sortedEntries.length - visibleEntries.length;
+
+            return (
+              <Tooltip key={dateKey}>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => onSelectDay(dateKey)}
+                    aria-label={`${formatShortGermanDate(dateKey)}: ${
+                      isUntracked
+                        ? 'Keine Habits erfasst'
+                        : `${sortedEntries.length} ${
+                            sortedEntries.length === 1 ? 'Habit' : 'Habits'
+                          } erfasst`
+                    }`}
+                    className={cn(
+                      'flex h-10 flex-col items-center justify-between rounded-lg border p-1 transition-all hover:scale-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      isUntracked
+                        ? 'border-dashed border-amber-500/70 bg-amber-500/[0.08] hover:bg-amber-500/15'
+                        : 'border-border bg-card hover:bg-accent/60',
+                      isToday && 'ring-2 ring-primary/60',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'text-[10px] font-semibold leading-none tabular-nums',
+                        isToday ? 'text-primary' : 'text-foreground/85',
+                      )}
+                    >
+                      {dayNumber}
+                    </span>
+
+                    {isUntracked ? (
+                      <span
+                        className="mb-0.5 h-1.5 w-1.5 rounded-full bg-amber-500"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <div className="flex max-w-full flex-wrap items-center justify-center gap-[2px]">
+                        {visibleEntries.map((entry) => {
+                          const habit = habitById.get(entry.habitId);
+                          const colorMeta = HABIT_COLOR_META[habit?.color ?? 'emerald'];
+                          const dimmed =
+                            highlightedHabitId !== null && entry.habitId !== highlightedHabitId;
+
+                          return (
+                            <span
+                              key={entry.habitId}
+                              className={cn(
+                                'h-1.5 w-1.5 rounded-full transition-opacity',
+                                entry.status === 'success'
+                                  ? colorMeta.swatch
+                                  : cn('border-[1.5px] bg-background', colorMeta.dotBorder),
+                                dimmed && 'opacity-20',
+                              )}
+                            />
+                          );
+                        })}
+                        {overflowCount > 0 ? (
+                          <span className="text-[8px] font-bold leading-none text-muted-foreground">
+                            +{overflowCount}
+                          </span>
+                        ) : null}
+                      </div>
+                    )}
+                  </button>
+                </TooltipTrigger>
+
+                <TooltipContent className="max-w-xs space-y-1.5 p-2.5">
+                  <p className="text-xs font-semibold">{formatShortGermanDate(dateKey)}</p>
+                  {isUntracked ? (
+                    <p className="text-xs text-amber-600 dark:text-amber-400">
+                      Keine Habits erfasst
+                    </p>
+                  ) : (
+                    <ul className="space-y-1">
+                      {sortedEntries.map((entry) => {
+                        const habit = habitById.get(entry.habitId);
+                        const colorMeta = HABIT_COLOR_META[habit?.color ?? 'emerald'];
+                        return (
+                          <li key={entry.habitId} className="text-xs">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  'h-2 w-2 shrink-0 rounded-full',
+                                  entry.status === 'success'
+                                    ? colorMeta.swatch
+                                    : cn('border-[1.5px] bg-background', colorMeta.dotBorder),
+                                )}
+                              />
+                              <span className="font-medium">{habit?.name ?? 'Habit'}</span>
+                              <span className="text-muted-foreground">
+                                · {entry.status === 'success' ? 'Erledigt' : 'Nicht erfolgreich'}
+                              </span>
+                            </div>
+                            {entry.note ? (
+                              <p className="pl-3.5 text-[11px] text-muted-foreground line-clamp-1">
+                                „{entry.note}“
+                              </p>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </TooltipContent>
+              </Tooltip>
+            );
+          })}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
 export function HistoryPage() {
+  const navigate = useNavigate();
   const todayKey = formatLocalDateKey();
-  const { data, isLoading, isError } = useHabitsList(false);
-  const habits = data?.habits ?? [];
+  const currentYear = Math.max(2026, Number(todayKey.slice(0, 4)));
+
+  const [selectedYear, setSelectedYear] = useState(currentYear);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [highlightedHabitId, setHighlightedHabitId] = useState<string | null>(null);
+
+  const { data, isLoading, isError, refetch } = useYearCalendar(selectedYear);
+
+  const habits = useMemo(() => data?.habits ?? [], [data]);
+  const entriesByDate = useMemo(() => data?.entriesByDate ?? {}, [data]);
+
+  const habitById = useMemo(() => {
+    const map = new Map<string, HabitDto>();
+    for (const habit of habits) {
+      map.set(habit.id, habit);
+    }
+    return map;
+  }, [habits]);
+
+  const activeHabitIds = useMemo(
+    () => new Set(habits.filter((h) => h.archivedAt === null).map((h) => h.id)),
+    [habits],
+  );
+
+  const yearStats = useMemo(
+    () => calculateYearDayStats(selectedYear, todayKey, entriesByDate, activeHabitIds),
+    [selectedYear, todayKey, entriesByDate, activeHabitIds],
+  );
+
+  const selectedDayEntries = selectedDay ? (entriesByDate[selectedDay] ?? []) : [];
+
+  function handleEditDay(date: string) {
+    void navigate({
+      to: '/',
+      search: date === todayKey ? {} : { date },
+    });
+  }
 
   return (
-    <TooltipProvider delayDuration={150}>
+    <TooltipProvider delayDuration={120}>
       <div className="space-y-6">
-        <div>
-          <p className="text-sm font-medium text-primary">Rückblick & Konstanz</p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
-            Historie & Statistik
-          </h1>
-        </div>
+        <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-sm font-medium text-primary">Tagesbasierte Jahresübersicht</p>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+              Jahreskalender & Statistik
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label="Vorheriges Jahr"
+              disabled={selectedYear <= 2026}
+              onClick={() => setSelectedYear((y) => Math.max(2026, y - 1))}
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <span className="min-w-[4rem] text-center text-base font-bold tabular-nums">
+              {selectedYear}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label="Nächstes Jahr"
+              disabled={selectedYear >= currentYear}
+              onClick={() => setSelectedYear((y) => Math.min(currentYear, y + 1))}
+            >
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </section>
 
         {isLoading ? (
           <div className="space-y-4">
-            {[0, 1].map((item) => (
-              <div key={item} className="h-52 animate-pulse rounded-xl border bg-card/60" />
-            ))}
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {[0, 1, 2, 3].map((item) => (
+                <div key={item} className="h-24 animate-pulse rounded-xl border bg-card/60" />
+              ))}
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {[0, 1, 2, 3, 4, 5].map((item) => (
+                <div key={item} className="h-64 animate-pulse rounded-xl border bg-card/60" />
+              ))}
+            </div>
           </div>
         ) : isError ? (
           <EmptyState
             icon={BarChart3}
             title="Statistiken nicht verfügbar"
-            description="Deine Habit-Statistiken konnten gerade nicht geladen werden."
-          />
-        ) : habits.length === 0 ? (
-          <EmptyState
-            icon={BarChart3}
-            title="Noch keine Verlaufsdaten"
-            description="Sobald du auf der Heute-Seite deinen ersten Habit anlegst, erscheinen hier deine Streaks und 30-Tage-Übersichten."
+            description="Dein Jahreskalender konnte gerade nicht geladen werden."
+            action={
+              <Button variant="outline" onClick={() => refetch()}>
+                Erneut versuchen
+              </Button>
+            }
           />
         ) : (
-          <div className="space-y-4">
-            {habits.map((habit, index) => (
-              <HabitHistoryCard key={habit.id} habit={habit} todayKey={todayKey} index={index} />
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Card className="p-4">
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <CalendarDays className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  Erfasste Tage
+                </div>
+                <p className="mt-1.5 text-2xl font-bold tracking-tight tabular-nums">
+                  {yearStats.trackedDays}{' '}
+                  <span className="text-sm font-normal text-muted-foreground">
+                    / {yearStats.elapsedDays}
+                  </span>
+                </p>
+              </Card>
+
+              <Card className="border-amber-500/30 bg-amber-500/[0.04] p-4">
+                <div className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300">
+                  <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  Nicht erfasst
+                </div>
+                <p className="mt-1.5 text-2xl font-bold tracking-tight text-amber-700 tabular-nums dark:text-amber-300">
+                  {yearStats.untrackedDays}{' '}
+                  <span className="text-sm font-normal">
+                    {yearStats.untrackedDays === 1 ? 'Tag' : 'Tage'}
+                  </span>
+                </p>
+              </Card>
+
+              <Card className="p-4">
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+                  Erledigte Einträge
+                </div>
+                <p className="mt-1.5 text-2xl font-bold tracking-tight tabular-nums">
+                  {yearStats.successEntries}{' '}
+                  <span className="text-sm font-normal text-muted-foreground">
+                    ({yearStats.successRate} %)
+                  </span>
+                </p>
+              </Card>
+
+              <Card className="p-4">
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Sparkles className="h-3.5 w-3.5 text-sky-500" aria-hidden="true" />
+                  Alle Habits erledigt
+                </div>
+                <p className="mt-1.5 text-2xl font-bold tracking-tight tabular-nums">
+                  {yearStats.allCompletedDays}{' '}
+                  <span className="text-sm font-normal text-muted-foreground">
+                    {yearStats.allCompletedDays === 1 ? 'Tag' : 'Tage'}
+                  </span>
+                </p>
+              </Card>
+            </div>
+
+            <Card className="p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Legende nach Habit
+                </p>
+                {highlightedHabitId ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => setHighlightedHabitId(null)}
+                  >
+                    Alle anzeigen
+                  </Button>
+                ) : null}
+              </div>
+
+              {habits.length === 0 ? (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Noch keine Habits angelegt. Lege auf der Tage-Seite deinen ersten Habit an.
+                </p>
+              ) : (
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {habits.map((habit) => {
+                    const colorMeta = HABIT_COLOR_META[habit.color];
+                    const isHighlighted = highlightedHabitId === habit.id;
+                    return (
+                      <button
+                        key={habit.id}
+                        type="button"
+                        onClick={() =>
+                          setHighlightedHabitId((prev) => (prev === habit.id ? null : habit.id))
+                        }
+                        aria-pressed={isHighlighted}
+                        className={cn(
+                          'inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium transition-all',
+                          isHighlighted
+                            ? 'border-primary bg-primary/10 text-foreground ring-2 ring-primary/25'
+                            : highlightedHabitId !== null
+                              ? 'border-border bg-card opacity-50 hover:opacity-100'
+                              : 'border-border bg-card hover:bg-accent',
+                        )}
+                      >
+                        <span className={cn('h-2.5 w-2.5 rounded-full', colorMeta.swatch)} />
+                        <HabitIconGlyph
+                          icon={habit.icon}
+                          className={cn('h-3.5 w-3.5', colorMeta.iconText)}
+                        />
+                        <span>{habit.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="mt-3 flex flex-wrap items-center gap-4 border-t pt-2.5 text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                  Ausgefüllter Punkt = Erledigt
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="h-2 w-2 rounded-full border-[1.5px] border-emerald-500 bg-background"
+                    aria-hidden="true"
+                  />
+                  Hohler Ring = Nicht erfolgreich
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="inline-block h-2.5 w-2.5 rounded-sm border border-dashed border-amber-500/80 bg-amber-500/15"
+                    aria-hidden="true"
+                  />
+                  Keine Habits erfasst
+                </span>
+              </div>
+            </Card>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {MONTH_NAMES.map((_, monthIndex0) => (
+                <MonthCalendarCard
+                  key={monthIndex0}
+                  year={selectedYear}
+                  monthIndex0={monthIndex0}
+                  todayKey={todayKey}
+                  habits={habits}
+                  habitById={habitById}
+                  entriesByDate={entriesByDate}
+                  highlightedHabitId={highlightedHabitId}
+                  onSelectDay={setSelectedDay}
+                />
+              ))}
+            </div>
+          </>
         )}
+
+        <DayDetailDialog
+          date={selectedDay}
+          onOpenChange={(open) => {
+            if (!open) {
+              setSelectedDay(null);
+            }
+          }}
+          habits={habits}
+          entries={selectedDayEntries}
+          onEditDay={handleEditDay}
+        />
       </div>
     </TooltipProvider>
   );

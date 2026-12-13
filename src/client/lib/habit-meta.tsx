@@ -35,6 +35,7 @@ export const HABIT_COLOR_META: Record<
   {
     label: string;
     swatch: string;
+    dotBorder: string;
     iconBg: string;
     iconText: string;
     borderAccent: string;
@@ -43,6 +44,7 @@ export const HABIT_COLOR_META: Record<
   emerald: {
     label: 'Smaragd',
     swatch: 'bg-emerald-500',
+    dotBorder: 'border-emerald-500',
     iconBg: 'bg-emerald-500/12 dark:bg-emerald-500/20',
     iconText: 'text-emerald-600 dark:text-emerald-400',
     borderAccent: 'border-l-emerald-500',
@@ -50,6 +52,7 @@ export const HABIT_COLOR_META: Record<
   sky: {
     label: 'Himmel',
     swatch: 'bg-sky-500',
+    dotBorder: 'border-sky-500',
     iconBg: 'bg-sky-500/12 dark:bg-sky-500/20',
     iconText: 'text-sky-600 dark:text-sky-400',
     borderAccent: 'border-l-sky-500',
@@ -57,6 +60,7 @@ export const HABIT_COLOR_META: Record<
   violet: {
     label: 'Violett',
     swatch: 'bg-violet-500',
+    dotBorder: 'border-violet-500',
     iconBg: 'bg-violet-500/12 dark:bg-violet-500/20',
     iconText: 'text-violet-600 dark:text-violet-400',
     borderAccent: 'border-l-violet-500',
@@ -64,6 +68,7 @@ export const HABIT_COLOR_META: Record<
   amber: {
     label: 'Bernstein',
     swatch: 'bg-amber-500',
+    dotBorder: 'border-amber-500',
     iconBg: 'bg-amber-500/12 dark:bg-amber-500/20',
     iconText: 'text-amber-600 dark:text-amber-400',
     borderAccent: 'border-l-amber-500',
@@ -71,6 +76,7 @@ export const HABIT_COLOR_META: Record<
   rose: {
     label: 'Rose',
     swatch: 'bg-rose-500',
+    dotBorder: 'border-rose-500',
     iconBg: 'bg-rose-500/12 dark:bg-rose-500/20',
     iconText: 'text-rose-600 dark:text-rose-400',
     borderAccent: 'border-l-rose-500',
@@ -78,6 +84,7 @@ export const HABIT_COLOR_META: Record<
   indigo: {
     label: 'Indigo',
     swatch: 'bg-indigo-500',
+    dotBorder: 'border-indigo-500',
     iconBg: 'bg-indigo-500/12 dark:bg-indigo-500/20',
     iconText: 'text-indigo-600 dark:text-indigo-400',
     borderAccent: 'border-l-indigo-500',
@@ -85,6 +92,7 @@ export const HABIT_COLOR_META: Record<
   teal: {
     label: 'Petrol',
     swatch: 'bg-teal-500',
+    dotBorder: 'border-teal-500',
     iconBg: 'bg-teal-500/12 dark:bg-teal-500/20',
     iconText: 'text-teal-600 dark:text-teal-400',
     borderAccent: 'border-l-teal-500',
@@ -92,6 +100,7 @@ export const HABIT_COLOR_META: Record<
   orange: {
     label: 'Orange',
     swatch: 'bg-orange-500',
+    dotBorder: 'border-orange-500',
     iconBg: 'bg-orange-500/12 dark:bg-orange-500/20',
     iconText: 'text-orange-600 dark:text-orange-400',
     borderAccent: 'border-l-orange-500',

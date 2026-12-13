@@ -1,20 +1,25 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
+  calendarQuerySchema,
   createHabitSchema,
+  deleteEntryQuerySchema,
   entriesQuerySchema,
   HABIT_COLORS,
   HABIT_ICONS,
   todayQuerySchema,
+  trackedDatesQuerySchema,
   updateHabitSchema,
   upsertEntrySchema,
+  type CalendarEntryDto,
   type EntryStatus,
   type HabitColor,
   type HabitDto,
   type HabitEntryDto,
   type HabitIcon,
   type HabitTodayDto,
+  type TrackedDateSummaryDto,
 } from '@shared/schemas';
 import {
   calculateCurrentStreak,
@@ -121,6 +126,7 @@ export const habitRoutes = new Hono<AppEnv>()
           eq(habitEntries.userId, user.id),
           inArray(habitEntries.habitId, habitIds),
           gte(habitEntries.date, lookbackDate),
+          lte(habitEntries.date, referenceDate),
         ),
       );
 
@@ -151,6 +157,96 @@ export const habitRoutes = new Hono<AppEnv>()
     });
 
     return c.json({ date: referenceDate, habits: result }, 200);
+  })
+  .get('/tracked-dates', validate('query', trackedDatesQuerySchema), async (c) => {
+    const user = c.var.user!;
+    const { from, to } = c.req.valid('query');
+
+    const rows = await c.var.db
+      .select({
+        date: habitEntries.date,
+        status: habitEntries.status,
+      })
+      .from(habitEntries)
+      .where(
+        and(
+          eq(habitEntries.userId, user.id),
+          gte(habitEntries.date, from),
+          lte(habitEntries.date, to),
+        ),
+      );
+
+    const countsByDate: Record<string, TrackedDateSummaryDto> = {};
+    for (const row of rows) {
+      const existing = countsByDate[row.date] ?? { total: 0, success: 0, missed: 0 };
+      existing.total += 1;
+      if (row.status === 'success') {
+        existing.success += 1;
+      } else {
+        existing.missed += 1;
+      }
+      countsByDate[row.date] = existing;
+    }
+
+    return c.json({ from, to, countsByDate }, 200);
+  })
+  .get('/calendar', validate('query', calendarQuerySchema), async (c) => {
+    const user = c.var.user!;
+    const { year: yearParam } = c.req.valid('query');
+    const currentYear = Number(getUtcDateKey().slice(0, 4));
+    const year = Math.max(2026, yearParam ?? currentYear);
+    const from = `${year}-01-01`;
+    const to = `${year}-12-31`;
+
+    const [allHabits, entryRows] = await Promise.all([
+      c.var.db
+        .select()
+        .from(habits)
+        .where(eq(habits.userId, user.id))
+        .orderBy(asc(habits.createdAt)),
+      c.var.db
+        .select({
+          habitId: habitEntries.habitId,
+          date: habitEntries.date,
+          status: habitEntries.status,
+          note: habitEntries.note,
+        })
+        .from(habitEntries)
+        .where(
+          and(
+            eq(habitEntries.userId, user.id),
+            gte(habitEntries.date, from),
+            lte(habitEntries.date, to),
+          ),
+        ),
+    ]);
+
+    const entriesByDate: Record<string, CalendarEntryDto[]> = {};
+    const habitIdsWithEntries = new Set<string>();
+
+    for (const row of entryRows) {
+      habitIdsWithEntries.add(row.habitId);
+      const list = entriesByDate[row.date] ?? [];
+      list.push({
+        habitId: row.habitId,
+        status: row.status,
+        note: row.note,
+      });
+      entriesByDate[row.date] = list;
+    }
+
+    const relevantHabits = allHabits.filter(
+      (habit) => habit.archivedAt === null || habitIdsWithEntries.has(habit.id),
+    );
+
+    return c.json(
+      {
+        year,
+        habits: relevantHabits.map(toHabitDto),
+        entriesByDate,
+      },
+      200,
+    );
   })
   .post('/', validate('json', createHabitSchema), async (c) => {
     const user = c.var.user!;
@@ -303,7 +399,7 @@ export const habitRoutes = new Hono<AppEnv>()
 
     const now = Date.now();
     const id = crypto.randomUUID();
-    const note = body.note ?? null;
+    const insertNote = body.note ?? null;
 
     await c.var.db
       .insert(habitEntries)
@@ -313,17 +409,23 @@ export const habitRoutes = new Hono<AppEnv>()
         userId: user.id,
         date: body.date,
         status: body.status,
-        note,
+        note: insertNote,
         createdAt: now,
         updatedAt: now,
       })
       .onConflictDoUpdate({
         target: [habitEntries.habitId, habitEntries.date],
-        set: {
-          status: body.status,
-          note,
-          updatedAt: now,
-        },
+        set:
+          body.note === undefined
+            ? {
+                status: body.status,
+                updatedAt: now,
+              }
+            : {
+                status: body.status,
+                note: body.note,
+                updatedAt: now,
+              },
       });
 
     const savedRows = await c.var.db
@@ -344,4 +446,31 @@ export const habitRoutes = new Hono<AppEnv>()
     }
 
     return c.json({ entry: toEntryDto(saved) }, 200);
+  })
+  .delete('/:id/entries', validate('query', deleteEntryQuerySchema), async (c) => {
+    const user = c.var.user!;
+    const habitId = c.req.param('id');
+    const { date } = c.req.valid('query');
+
+    const habitRows = await c.var.db
+      .select({ id: habits.id })
+      .from(habits)
+      .where(and(eq(habits.id, habitId), eq(habits.userId, user.id)))
+      .limit(1);
+
+    if (!habitRows[0]) {
+      return c.json({ error: 'Habit wurde nicht gefunden.' }, 404);
+    }
+
+    await c.var.db
+      .delete(habitEntries)
+      .where(
+        and(
+          eq(habitEntries.habitId, habitId),
+          eq(habitEntries.userId, user.id),
+          eq(habitEntries.date, date),
+        ),
+      );
+
+    return c.json({ ok: true }, 200);
   });

@@ -30,6 +30,8 @@ export const HABIT_COLORS = [
 
 export type HabitColor = (typeof HABIT_COLORS)[number];
 
+export const MIN_TRACKING_DATE = '2026-01-01';
+
 export const ENTRY_STATUSES = ['success', 'missed'] as const;
 export type EntryStatus = (typeof ENTRY_STATUSES)[number];
 
@@ -113,13 +115,28 @@ export const upsertEntrySchema = z.object({
     .trim()
     .max(300, 'Die Notiz darf maximal 300 Zeichen lang sein.')
     .nullish()
-    .transform((v) => (v && v.length > 0 ? v : null)),
+    .transform((v) => (v === undefined ? undefined : v && v.length > 0 ? v : null)),
 });
 
 export type UpsertEntryInput = z.input<typeof upsertEntrySchema>;
 
+export const deleteEntryQuerySchema = z.object({
+  date: dateStringSchema,
+});
+
 export const todayQuerySchema = z.object({
   date: dateStringSchema.optional(),
+});
+
+export const trackedDatesQuerySchema = z
+  .object({
+    from: dateStringSchema,
+    to: dateStringSchema,
+  })
+  .refine((d) => d.from <= d.to, 'Das Startdatum darf nicht nach dem Enddatum liegen.');
+
+export const calendarQuerySchema = z.object({
+  year: z.coerce.number().int().min(2026).max(2100).optional(),
 });
 
 export const entriesQuerySchema = z.object({
@@ -180,4 +197,28 @@ export interface HabitHistoryDto {
   habit: HabitDto;
   days: HabitDayCellDto[];
   stats: HabitStatsDto;
+}
+
+export interface TrackedDateSummaryDto {
+  total: number;
+  success: number;
+  missed: number;
+}
+
+export interface TrackedDatesResponseDto {
+  from: string;
+  to: string;
+  countsByDate: Record<string, TrackedDateSummaryDto>;
+}
+
+export interface CalendarEntryDto {
+  habitId: string;
+  status: EntryStatus;
+  note: string | null;
+}
+
+export interface YearCalendarResponseDto {
+  year: number;
+  habits: HabitDto[];
+  entriesByDate: Record<string, CalendarEntryDto[]>;
 }

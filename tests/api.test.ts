@@ -300,4 +300,183 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     });
     expect(entryRes.status).toBe(200);
   });
+
+  it('preserves comments on status-only updates, supports deleting entries, and serves tracked-dates & calendar with user isolation', async () => {
+    const csrfHeaders = {
+      Origin: TEST_ORIGIN,
+      'X-Requested-With': 'fetch',
+      'Content-Type': 'application/json',
+    };
+
+    const cookieA = await seedUserSession('sub-cal-a', 'cal-a@example.com', 'Cal Alice');
+    const cookieB = await seedUserSession('sub-cal-b', 'cal-b@example.com', 'Cal Bob');
+
+    const createHabitRes = await app.request(
+      '/api/habits',
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookieA },
+        body: JSON.stringify({ name: 'Joggen', icon: 'flame', color: 'orange' }),
+      },
+      env,
+    );
+    expect(createHabitRes.status).toBe(201);
+    const { habit } = (await createHabitRes.json()) as { habit: { id: string } };
+
+    // Save entry with comment
+    const noteRes = await app.request(
+      `/api/habits/${habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookieA },
+        body: JSON.stringify({
+          date: '2026-01-15',
+          status: 'success',
+          note: '5 km im Park',
+        }),
+      },
+      env,
+    );
+    expect(noteRes.status).toBe(200);
+    const noteBody = (await noteRes.json()) as { entry: { note: string | null } };
+    expect(noteBody.entry.note).toBe('5 km im Park');
+
+    // Update status without sending note -> preserves existing note
+    const statusOnlyRes = await app.request(
+      `/api/habits/${habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookieA },
+        body: JSON.stringify({
+          date: '2026-01-15',
+          status: 'missed',
+        }),
+      },
+      env,
+    );
+    expect(statusOnlyRes.status).toBe(200);
+    const statusOnlyBody = (await statusOnlyRes.json()) as {
+      entry: { status: string; note: string | null };
+    };
+    expect(statusOnlyBody.entry.status).toBe('missed');
+    expect(statusOnlyBody.entry.note).toBe('5 km im Park');
+
+    // Save another date, then clear note explicitly on 2026-01-15
+    await app.request(
+      `/api/habits/${habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookieA },
+        body: JSON.stringify({
+          date: '2026-02-01',
+          status: 'success',
+          note: 'Super Tempo',
+        }),
+      },
+      env,
+    );
+
+    const clearNoteRes = await app.request(
+      `/api/habits/${habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookieA },
+        body: JSON.stringify({
+          date: '2026-01-15',
+          status: 'success',
+          note: '',
+        }),
+      },
+      env,
+    );
+    expect(clearNoteRes.status).toBe(200);
+    const clearNoteBody = (await clearNoteRes.json()) as { entry: { note: string | null } };
+    expect(clearNoteBody.entry.note).toBeNull();
+
+    // Check tracked-dates for User A and isolation for User B
+    const trackedARes = await app.request(
+      '/api/habits/tracked-dates?from=2026-01-01&to=2026-12-31',
+      { headers: { Cookie: cookieA } },
+      env,
+    );
+    expect(trackedARes.status).toBe(200);
+    const trackedA = (await trackedARes.json()) as {
+      countsByDate: Record<string, { total: number; success: number; missed: number }>;
+    };
+    expect(trackedA.countsByDate['2026-01-15']).toEqual({ total: 1, success: 1, missed: 0 });
+    expect(trackedA.countsByDate['2026-02-01']).toEqual({ total: 1, success: 1, missed: 0 });
+
+    const trackedBRes = await app.request(
+      '/api/habits/tracked-dates?from=2026-01-01&to=2026-12-31',
+      { headers: { Cookie: cookieB } },
+      env,
+    );
+    const trackedB = (await trackedBRes.json()) as {
+      countsByDate: Record<string, unknown>;
+    };
+    expect(Object.keys(trackedB.countsByDate)).toHaveLength(0);
+
+    // Check calendar endpoint for User A and isolation for User B
+    const calARes = await app.request(
+      '/api/habits/calendar?year=2026',
+      { headers: { Cookie: cookieA } },
+      env,
+    );
+    expect(calARes.status).toBe(200);
+    const calA = (await calARes.json()) as {
+      year: number;
+      habits: Array<{ id: string }>;
+      entriesByDate: Record<string, Array<{ habitId: string; status: string; note: string | null }>>;
+    };
+    expect(calA.year).toBe(2026);
+    expect(calA.habits).toHaveLength(1);
+    expect(calA.entriesByDate['2026-02-01']).toEqual([
+      { habitId: habit.id, status: 'success', note: 'Super Tempo' },
+    ]);
+
+    const calBRes = await app.request(
+      '/api/habits/calendar?year=2026',
+      { headers: { Cookie: cookieB } },
+      env,
+    );
+    const calB = (await calBRes.json()) as {
+      habits: unknown[];
+      entriesByDate: Record<string, unknown>;
+    };
+    expect(calB.habits).toHaveLength(0);
+    expect(Object.keys(calB.entriesByDate)).toHaveLength(0);
+
+    // User B cannot delete User A's entry
+    const deleteBRes = await app.request(
+      `/api/habits/${habit.id}/entries?date=2026-01-15`,
+      {
+        method: 'DELETE',
+        headers: { ...csrfHeaders, Cookie: cookieB },
+      },
+      env,
+    );
+    expect(deleteBRes.status).toBe(404);
+
+    // User A deletes 2026-01-15 entry
+    const deleteARes = await app.request(
+      `/api/habits/${habit.id}/entries?date=2026-01-15`,
+      {
+        method: 'DELETE',
+        headers: { ...csrfHeaders, Cookie: cookieA },
+      },
+      env,
+    );
+    expect(deleteARes.status).toBe(200);
+
+    const trackedAfterDeleteRes = await app.request(
+      '/api/habits/tracked-dates?from=2026-01-01&to=2026-12-31',
+      { headers: { Cookie: cookieA } },
+      env,
+    );
+    const trackedAfterDelete = (await trackedAfterDeleteRes.json()) as {
+      countsByDate: Record<string, unknown>;
+    };
+    expect(trackedAfterDelete.countsByDate['2026-01-15']).toBeUndefined();
+    expect(trackedAfterDelete.countsByDate['2026-02-01']).toBeDefined();
+  });
 });
