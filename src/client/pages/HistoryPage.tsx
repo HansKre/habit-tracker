@@ -14,6 +14,7 @@ import {
   buildMonthDateKeys,
   calculateYearDayStats,
   formatLocalDateKey,
+  getEffectiveCount,
   getMonthWeekdayOffsetMondayFirst,
 } from '@shared/stats';
 import { DayDetailDialog } from '@/components/DayDetailDialog';
@@ -22,7 +23,13 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { HABIT_COLOR_META } from '@/lib/habit-meta';
+import {
+  formatCompactCount,
+  formatGermanNumber,
+  getLargeCounterTone,
+  getSmallCounterTone,
+  HABIT_COLOR_META,
+} from '@/lib/habit-meta';
 import { useYearCalendar } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
@@ -58,6 +65,7 @@ interface MonthCalendarCardProps {
   todayKey: string;
   habits: HabitDto[];
   habitById: ReadonlyMap<string, HabitDto>;
+  maxCountByHabitId: ReadonlyMap<string, number>;
   entriesByDate: Record<string, CalendarEntryDto[]>;
   highlightedHabitId: string | null;
   onSelectDay: (dateKey: string) => void;
@@ -69,6 +77,7 @@ function MonthCalendarCard({
   todayKey,
   habits,
   habitById,
+  maxCountByHabitId,
   entriesByDate,
   highlightedHabitId,
   onSelectDay,
@@ -141,7 +150,7 @@ function MonthCalendarCard({
               return (
                 <div
                   key={dateKey}
-                  className="flex h-10 flex-col items-center justify-start rounded-lg border border-transparent p-1 text-[11px] text-muted-foreground/35"
+                  className="flex h-11 flex-col items-center justify-start rounded-lg border border-transparent p-1 text-[11px] text-muted-foreground/35"
                 >
                   <span className="leading-none tabular-nums">{dayNumber}</span>
                 </div>
@@ -156,13 +165,30 @@ function MonthCalendarCard({
             );
             const isUntracked = sortedEntries.length === 0;
             const hasSuperFail = sortedEntries.some((entry) => entry.status === 'super_fail');
+            const highlightedHabit =
+              highlightedHabitId !== null ? (habitById.get(highlightedHabitId) ?? null) : null;
             const highlightedHabitEntry =
               highlightedHabitId !== null
                 ? sortedEntries.find((entry) => entry.habitId === highlightedHabitId)
                 : undefined;
+            const isHighlightedCounterMode =
+              highlightedHabit !== null && highlightedHabit.habitType !== 'comment';
+            const highlightedCounterValue =
+              isHighlightedCounterMode && highlightedHabitEntry
+                ? (getEffectiveCount(highlightedHabitEntry) ?? 0)
+                : null;
+            const highlightedCounterTone =
+              isHighlightedCounterMode && highlightedCounterValue !== null
+                ? highlightedHabit.habitType === 'small_counter'
+                  ? getSmallCounterTone(highlightedCounterValue)
+                  : getLargeCounterTone(
+                      highlightedCounterValue,
+                      maxCountByHabitId.get(highlightedHabit.id) ?? 1,
+                    )
+                : null;
             const isHighlightedHabitSuccess = highlightedHabitEntry?.status === 'success';
-            const highlightedHabitColor = highlightedHabitId
-              ? HABIT_COLOR_META[habitById.get(highlightedHabitId)?.color ?? 'emerald']
+            const highlightedHabitColor = highlightedHabit
+              ? HABIT_COLOR_META[highlightedHabit.color]
               : null;
             const isToday = dateKey === todayKey;
 
@@ -184,17 +210,19 @@ function MonthCalendarCard({
                           } erfasst`
                     }`}
                     className={cn(
-                      'flex h-10 flex-col items-center justify-between rounded-lg border p-1 transition-all hover:scale-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      isUntracked
-                        ? 'border-dashed border-amber-500/70 bg-amber-500/[0.08] hover:bg-amber-500/15'
-                        : isHighlightedHabitSuccess && highlightedHabitColor
-                          ? cn(
-                              'bg-emerald-500/[0.12] hover:bg-emerald-500/[0.18]',
-                              highlightedHabitColor.dotBorder,
-                            )
-                          : hasSuperFail
-                            ? 'border-red-500/50 bg-red-500/[0.06] hover:bg-red-500/[0.12]'
-                            : 'border-border bg-card hover:bg-accent/60',
+                      'flex h-11 flex-col items-center justify-between rounded-lg border p-1 transition-all hover:scale-[1.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      highlightedCounterTone
+                        ? highlightedCounterTone.cellClass
+                        : isUntracked
+                          ? 'border-dashed border-amber-500/70 bg-amber-500/[0.08] hover:bg-amber-500/15'
+                          : isHighlightedHabitSuccess && highlightedHabitColor
+                            ? cn(
+                                'bg-emerald-500/[0.12] hover:bg-emerald-500/[0.18]',
+                                highlightedHabitColor.dotBorder,
+                              )
+                            : hasSuperFail
+                              ? 'border-red-500/50 bg-red-500/[0.06] hover:bg-red-500/[0.12]'
+                              : 'border-border bg-card hover:bg-accent/60',
                       isToday && 'ring-2 ring-primary/60',
                     )}
                   >
@@ -207,7 +235,29 @@ function MonthCalendarCard({
                       {dayNumber}
                     </span>
 
-                    {isUntracked ? (
+                    {isHighlightedCounterMode ? (
+                      highlightedCounterValue !== null && highlightedCounterTone ? (
+                        <span
+                          className={cn(
+                            'text-[11px] font-bold leading-none tabular-nums',
+                            highlightedCounterTone.textClass,
+                          )}
+                        >
+                          {highlightedCounterValue === 0
+                            ? '0'
+                            : highlightedHabit.habitType === 'small_counter'
+                              ? highlightedCounterValue
+                              : formatCompactCount(highlightedCounterValue)}
+                        </span>
+                      ) : isUntracked ? (
+                        <span
+                          className="mb-0.5 h-1.5 w-1.5 rounded-full bg-amber-500"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <span className="text-[10px] leading-none text-muted-foreground/40">·</span>
+                      )
+                    ) : isUntracked ? (
                       <span
                         className="mb-0.5 h-1.5 w-1.5 rounded-full bg-amber-500"
                         aria-hidden="true"
@@ -216,9 +266,62 @@ function MonthCalendarCard({
                       <div className="flex max-w-full flex-wrap items-center justify-center gap-[2px]">
                         {visibleEntries.map((entry) => {
                           const habit = habitById.get(entry.habitId);
+                          const habitType = habit?.habitType ?? 'comment';
                           const colorMeta = HABIT_COLOR_META[habit?.color ?? 'emerald'];
                           const dimmed =
                             highlightedHabitId !== null && entry.habitId !== highlightedHabitId;
+
+                          if (habitType !== 'comment') {
+                            const count = getEffectiveCount(entry) ?? 0;
+                            if (count === 0) {
+                              return (
+                                <span
+                                  key={entry.habitId}
+                                  className={cn(
+                                    'h-1.5 w-1.5 rounded-full transition-opacity',
+                                    colorMeta.swatch,
+                                    dimmed && 'opacity-20',
+                                  )}
+                                />
+                              );
+                            }
+
+                            const tone =
+                              habitType === 'small_counter'
+                                ? getSmallCounterTone(count)
+                                : getLargeCounterTone(
+                                    count,
+                                    maxCountByHabitId.get(entry.habitId) ?? 1,
+                                  );
+
+                            if (habitType === 'small_counter' || visibleEntries.length <= 2) {
+                              return (
+                                <span
+                                  key={entry.habitId}
+                                  className={cn(
+                                    'inline-flex h-3.5 min-w-[14px] items-center justify-center rounded px-[3px] text-[9px] font-bold leading-none tabular-nums transition-opacity',
+                                    tone.pillClass,
+                                    dimmed && 'opacity-20',
+                                  )}
+                                >
+                                  {habitType === 'small_counter'
+                                    ? count
+                                    : formatCompactCount(count)}
+                                </span>
+                              );
+                            }
+
+                            return (
+                              <span
+                                key={entry.habitId}
+                                className={cn(
+                                  'h-2 w-2 rounded-[2px] transition-opacity',
+                                  tone.dotClass,
+                                  dimmed && 'opacity-20',
+                                )}
+                              />
+                            );
+                          }
 
                           return (
                             <span
@@ -261,42 +364,82 @@ function MonthCalendarCard({
                     <ul className="space-y-1">
                       {sortedEntries.map((entry) => {
                         const habit = habitById.get(entry.habitId);
+                        const habitType = habit?.habitType ?? 'comment';
                         const colorMeta = HABIT_COLOR_META[habit?.color ?? 'emerald'];
+                        const count = habitType !== 'comment' ? (getEffectiveCount(entry) ?? 0) : 0;
+                        const smallTone =
+                          habitType === 'small_counter' ? getSmallCounterTone(count) : null;
+                        const largeTone =
+                          habitType === 'large_counter'
+                            ? getLargeCounterTone(count, maxCountByHabitId.get(entry.habitId) ?? 1)
+                            : null;
+                        const counterTone = smallTone ?? largeTone;
+
                         const statusText =
-                          entry.status === 'success'
-                            ? 'Erledigt'
-                            : entry.status === 'super_fail'
-                              ? 'Super-Fail'
-                              : 'Nicht erfolgreich';
+                          habitType === 'small_counter'
+                            ? count === 0
+                              ? '0 (Erfolg)'
+                              : `${count}× Fail`
+                            : habitType === 'large_counter'
+                              ? count === 0
+                                ? '0 (Erfolg)'
+                                : `${formatGermanNumber(count)} (Fail)`
+                              : entry.status === 'success'
+                                ? 'Erledigt'
+                                : entry.status === 'super_fail'
+                                  ? 'Super-Fail'
+                                  : 'Nicht erfolgreich';
+
                         return (
                           <li key={entry.habitId} className="text-xs">
                             <div className="flex items-center gap-1.5">
                               <span
                                 className={cn(
                                   'h-2 w-2 shrink-0',
-                                  entry.status === 'success'
-                                    ? cn('rounded-full', colorMeta.swatch)
-                                    : entry.status === 'super_fail'
-                                      ? cn(
-                                          'rotate-45 rounded-[1px] ring-[1.5px] ring-red-600 dark:ring-red-400',
-                                          colorMeta.swatch,
-                                        )
-                                      : cn(
-                                          'rounded-full border-[1.5px] bg-background',
-                                          colorMeta.dotBorder,
-                                        ),
+                                  habitType !== 'comment'
+                                    ? count === 0
+                                      ? cn('rounded-full', colorMeta.swatch)
+                                      : cn('rounded-[2px]', counterTone?.dotClass)
+                                    : entry.status === 'success'
+                                      ? cn('rounded-full', colorMeta.swatch)
+                                      : entry.status === 'super_fail'
+                                        ? cn(
+                                            'rotate-45 rounded-[1px] ring-[1.5px] ring-red-600 dark:ring-red-400',
+                                            colorMeta.swatch,
+                                          )
+                                        : cn(
+                                            'rounded-full border-[1.5px] bg-background',
+                                            colorMeta.dotBorder,
+                                          ),
                                 )}
                               />
                               <span className="font-medium">{habit?.name ?? 'Habit'}</span>
                               <span
                                 className={cn(
-                                  entry.status === 'super_fail'
-                                    ? 'font-semibold text-red-600 dark:text-red-400'
-                                    : 'text-muted-foreground',
+                                  habitType !== 'comment'
+                                    ? count === 0
+                                      ? 'font-medium text-emerald-600 dark:text-emerald-400'
+                                      : cn('font-semibold', counterTone?.textClass)
+                                    : entry.status === 'super_fail'
+                                      ? 'font-semibold text-red-600 dark:text-red-400'
+                                      : 'text-muted-foreground',
                                 )}
                               >
                                 · {statusText}
                               </span>
+                              {habitType === 'small_counter' && count > 0 && smallTone ? (
+                                <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                                  {Array.from({ length: Math.min(count, 4) }).map((_, idx) => (
+                                    <span
+                                      key={idx}
+                                      className={cn('h-1.5 w-1.5 rounded-full', smallTone.dotClass)}
+                                    />
+                                  ))}
+                                  {count > 4 ? (
+                                    <span className={cn('text-[10px]', smallTone.textClass)}>+</span>
+                                  ) : null}
+                                </span>
+                              ) : null}
                             </div>
                             {entry.note ? (
                               <p className="pl-3.5 text-[11px] text-muted-foreground line-clamp-1">
@@ -342,6 +485,37 @@ export function HistoryPage() {
 
   const activeHabitIds = useMemo(
     () => new Set(habits.filter((h) => h.archivedAt === null).map((h) => h.id)),
+    [habits],
+  );
+
+  const maxCountByHabitId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const entries of Object.values(entriesByDate)) {
+      for (const entry of entries) {
+        const count = getEffectiveCount(entry);
+        if (count !== null && count > (map.get(entry.habitId) ?? 0)) {
+          map.set(entry.habitId, count);
+        }
+      }
+    }
+    return map;
+  }, [entriesByDate]);
+
+  const highlightedHabit = useMemo(
+    () => (highlightedHabitId ? habitById.get(highlightedHabitId) ?? null : null),
+    [highlightedHabitId, habitById],
+  );
+
+  const hasCommentHabit = useMemo(
+    () => habits.some((h) => h.habitType === 'comment'),
+    [habits],
+  );
+  const hasSmallCounterHabit = useMemo(
+    () => habits.some((h) => h.habitType === 'small_counter'),
+    [habits],
+  );
+  const hasLargeCounterHabit = useMemo(
+    () => habits.some((h) => h.habitType === 'large_counter'),
     [habits],
   );
 
@@ -496,6 +670,7 @@ export function HistoryPage() {
             </div>
 
             <WinningStreaksPanel
+              year={selectedYear}
               habits={habits}
               entriesByDate={entriesByDate}
               referenceDate={referenceDate}
@@ -505,33 +680,107 @@ export function HistoryPage() {
             />
 
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
-                  Ausgefüllter Punkt = Erledigt
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className="h-2 w-2 rounded-full border-[1.5px] border-emerald-500 bg-background"
-                    aria-hidden="true"
-                  />
-                  Hohler Ring = Nicht erfolgreich
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className="h-2 w-2 rotate-45 rounded-[1px] bg-emerald-500 ring-[1.5px] ring-red-600 dark:ring-red-400"
-                    aria-hidden="true"
-                  />
-                  Raute mit rotem Ring = Super-Fail
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className="inline-block h-2.5 w-2.5 rounded-sm border border-dashed border-amber-500/80 bg-amber-500/15"
-                    aria-hidden="true"
-                  />
-                  Keine Habits erfasst
-                </span>
-              </div>
+              {highlightedHabit && highlightedHabit.habitType !== 'comment' ? (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-3 w-3 rounded border border-emerald-500/50 bg-emerald-500/15"
+                      aria-hidden="true"
+                    />
+                    0 = Erfolg
+                  </span>
+                  {highlightedHabit.habitType === 'small_counter' ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      {[1, 2, 3, 4].map((lvl) => (
+                        <span
+                          key={lvl}
+                          className={cn(
+                            'inline-flex h-4 min-w-[16px] items-center justify-center rounded border px-1 text-[9px] font-bold',
+                            getSmallCounterTone(lvl).cellClass,
+                            getSmallCounterTone(lvl).textClass,
+                          )}
+                        >
+                          {lvl === 4 ? '4+' : lvl}
+                        </span>
+                      ))}
+                      <span>Zähler-Intensität (Fail)</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5">
+                      {[1, 2, 3, 4].map((lvl) => (
+                        <span
+                          key={lvl}
+                          className={cn(
+                            'h-3 w-3 rounded border',
+                            getLargeCounterTone(lvl, 4).cellClass,
+                          )}
+                          aria-hidden="true"
+                        />
+                      ))}
+                      <span>Niedrig → Hoch (Fail &gt; 0)</span>
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-sm border border-dashed border-amber-500/80 bg-amber-500/15"
+                      aria-hidden="true"
+                    />
+                    Keine Habits erfasst
+                  </span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                    Ausgefüllter Punkt = Erledigt (oder 0)
+                  </span>
+                  {hasCommentHabit || habits.length === 0 ? (
+                    <>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 rounded-full border-[1.5px] border-emerald-500 bg-background"
+                          aria-hidden="true"
+                        />
+                        Hohler Ring = Nicht erfolgreich
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 rotate-45 rounded-[1px] bg-emerald-500 ring-[1.5px] ring-red-600 dark:ring-red-400"
+                          aria-hidden="true"
+                        />
+                        Raute mit rotem Ring = Super-Fail
+                      </span>
+                    </>
+                  ) : null}
+                  {hasSmallCounterHabit ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className="inline-flex h-3.5 min-w-[14px] items-center justify-center rounded bg-rose-500 px-[3px] text-[9px] font-bold text-white"
+                        aria-hidden="true"
+                      >
+                        2
+                      </span>
+                      Kleiner Zähler (&gt; 0)
+                    </span>
+                  ) : null}
+                  {hasLargeCounterHabit ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className="inline-block h-2 w-2 rounded-[2px] bg-rose-500"
+                        aria-hidden="true"
+                      />
+                      Großer Zähler (&gt; 0)
+                    </span>
+                  ) : null}
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-sm border border-dashed border-amber-500/80 bg-amber-500/15"
+                      aria-hidden="true"
+                    />
+                    Keine Habits erfasst
+                  </span>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {visibleMonthIndices.map((monthIndex0) => (
@@ -542,6 +791,7 @@ export function HistoryPage() {
                     todayKey={todayKey}
                     habits={habits}
                     habitById={habitById}
+                    maxCountByHabitId={maxCountByHabitId}
                     entriesByDate={entriesByDate}
                     highlightedHabitId={highlightedHabitId}
                     onSelectDay={setSelectedDay}

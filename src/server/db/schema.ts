@@ -35,6 +35,10 @@ export const habits = sqliteTable(
     icon: text('icon'),
     color: text('color'),
     targetType: text('target_type').notNull().default('daily'),
+    habitType: text('habit_type')
+      .$type<'comment' | 'small_counter' | 'large_counter'>()
+      .notNull()
+      .default('comment'),
     archivedAt: integer('archived_at'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
@@ -54,6 +58,7 @@ export const habitEntries = sqliteTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     date: text('date').notNull(),
     status: text('status').$type<'success' | 'missed' | 'super_fail'>().notNull(),
+    count: integer('count'),
     note: text('note'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),

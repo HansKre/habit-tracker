@@ -21,6 +21,7 @@ import {
   type YearCalendarResponseDto,
 } from '@shared/schemas';
 import { formatLocalDateKey } from '@shared/stats';
+import { formatGermanNumber } from './habit-meta';
 import { apiClient, ApiError, parseApiResponse } from './api';
 
 export const queryClient = new QueryClient({
@@ -212,22 +213,33 @@ export function useDeleteHabit() {
 export function useUpsertHabitEntry() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: ['habit-entry'],
     mutationFn: async ({
       habitId,
       date,
       status,
+      count,
       note,
     }: {
       habitId: string;
       date: string;
       status: EntryStatus;
+      count?: number | null;
       note?: string | null;
-      feedback?: 'status' | 'note';
+      feedback?: 'status' | 'note' | 'counter';
     }) => {
-      const jsonBody: { date: string; status: EntryStatus; note?: string | null } = {
+      const jsonBody: {
+        date: string;
+        status: EntryStatus;
+        count?: number | null;
+        note?: string | null;
+      } = {
         date,
         status,
       };
+      if (count !== undefined) {
+        jsonBody.count = count;
+      }
       if (note !== undefined) {
         jsonBody.note = note;
       }
@@ -261,6 +273,8 @@ export function useUpsertHabitEntry() {
                 const prevEntry = day.entries[variables.habitId];
                 const nextNote =
                   variables.note !== undefined ? variables.note : (prevEntry?.note ?? null);
+                const nextCount =
+                  variables.count !== undefined ? variables.count : (prevEntry?.count ?? null);
                 return {
                   ...day,
                   entries: {
@@ -270,6 +284,7 @@ export function useUpsertHabitEntry() {
                       habitId: variables.habitId,
                       date: variables.date,
                       status: variables.status,
+                      count: nextCount,
                       note: nextNote,
                       createdAt: prevEntry?.createdAt ?? now,
                       updatedAt: now,
@@ -297,6 +312,14 @@ export function useUpsertHabitEntry() {
         toast.success('Kommentar gespeichert.');
         return;
       }
+      if (variables.feedback === 'counter') {
+        if (data.entry.status === 'success') {
+          toast.success('Als Erfolg (0) gespeichert.');
+        } else {
+          toast(`Zähler gespeichert (${formatGermanNumber(data.entry.count ?? 0)}).`);
+        }
+        return;
+      }
       if (data.entry.status === 'success') {
         toast.success('Als erledigt gespeichert.');
       } else if (data.entry.status === 'super_fail') {
@@ -306,13 +329,16 @@ export function useUpsertHabitEntry() {
       }
     },
     onSettled: async (_data, _error, variables) => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ['habits', 'days'] }),
+      const invalidations: Array<Promise<void>> = [
         qc.invalidateQueries({ queryKey: queryKeys.today(variables.date) }),
         qc.invalidateQueries({ queryKey: ['habits', 'tracked-dates'] }),
         qc.invalidateQueries({ queryKey: ['habits', 'calendar'] }),
         qc.invalidateQueries({ queryKey: ['habits', 'history', variables.habitId] }),
-      ]);
+      ];
+      if (qc.isMutating({ mutationKey: ['habit-entry'] }) <= 1) {
+        invalidations.push(qc.invalidateQueries({ queryKey: ['habits', 'days'] }));
+      }
+      await Promise.all(invalidations);
     },
   });
 }
@@ -320,6 +346,7 @@ export function useUpsertHabitEntry() {
 export function useDeleteHabitEntry() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: ['habit-entry'],
     mutationFn: async ({ habitId, date }: { habitId: string; date: string }) => {
       const res = await apiClient.api.habits[':id'].entries.$delete({
         param: { id: habitId },
@@ -373,13 +400,16 @@ export function useDeleteHabitEntry() {
       toast('Eintrag zurückgesetzt.');
     },
     onSettled: async (_data, _error, variables) => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ['habits', 'days'] }),
+      const invalidations: Array<Promise<void>> = [
         qc.invalidateQueries({ queryKey: queryKeys.today(variables.date) }),
         qc.invalidateQueries({ queryKey: ['habits', 'tracked-dates'] }),
         qc.invalidateQueries({ queryKey: ['habits', 'calendar'] }),
         qc.invalidateQueries({ queryKey: ['habits', 'history', variables.habitId] }),
-      ]);
+      ];
+      if (qc.isMutating({ mutationKey: ['habit-entry'] }) <= 1) {
+        invalidations.push(qc.invalidateQueries({ queryKey: ['habits', 'days'] }));
+      }
+      await Promise.all(invalidations);
     },
   });
 }

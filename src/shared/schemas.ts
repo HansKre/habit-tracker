@@ -35,6 +35,9 @@ export const MIN_TRACKING_DATE = '2026-01-01';
 export const ENTRY_STATUSES = ['success', 'missed', 'super_fail'] as const;
 export type EntryStatus = (typeof ENTRY_STATUSES)[number];
 
+export const HABIT_TYPES = ['comment', 'small_counter', 'large_counter'] as const;
+export type HabitType = (typeof HABIT_TYPES)[number];
+
 const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 export function isValidDateKey(value: string): boolean {
@@ -62,6 +65,7 @@ export const dateStringSchema = z
 
 export const habitIconSchema = z.enum(HABIT_ICONS);
 export const habitColorSchema = z.enum(HABIT_COLORS);
+export const habitTypeSchema = z.enum(HABIT_TYPES);
 export const entryStatusSchema = z.enum(ENTRY_STATUSES);
 
 export const createHabitSchema = z.object({
@@ -78,6 +82,7 @@ export const createHabitSchema = z.object({
     .transform((v) => (v && v.length > 0 ? v : null)),
   icon: habitIconSchema.default('check-circle'),
   color: habitColorSchema.default('emerald'),
+  habitType: habitTypeSchema.default('comment'),
 });
 
 export type CreateHabitInput = z.input<typeof createHabitSchema>;
@@ -99,6 +104,7 @@ export const updateHabitSchema = z
       .transform((v) => (v === undefined ? undefined : v && v.length > 0 ? v : null)),
     icon: habitIconSchema.optional(),
     color: habitColorSchema.optional(),
+    habitType: habitTypeSchema.optional(),
     archived: z.boolean().optional(),
   })
   .refine((data) => Object.values(data).some((value) => value !== undefined), {
@@ -110,6 +116,12 @@ export type UpdateHabitInput = z.input<typeof updateHabitSchema>;
 export const upsertEntrySchema = z.object({
   date: dateStringSchema,
   status: entryStatusSchema,
+  count: z
+    .number()
+    .int('Der Zähler muss eine ganze Zahl sein.')
+    .min(0, 'Der Zähler darf nicht negativ sein.')
+    .max(1_000_000, 'Der Zählerwert ist zu groß.')
+    .nullish(),
   note: z
     .string()
     .trim()
@@ -164,6 +176,7 @@ export interface HabitDto {
   icon: HabitIcon;
   color: HabitColor;
   targetType: string;
+  habitType: HabitType;
   archivedAt: number | null;
   createdAt: number;
   updatedAt: number;
@@ -174,6 +187,7 @@ export interface HabitEntryDto {
   habitId: string;
   date: string;
   status: EntryStatus;
+  count: number | null;
   note: string | null;
   createdAt: number;
   updatedAt: number;
@@ -187,6 +201,7 @@ export interface HabitTodayDto extends HabitDto {
 export interface HabitDayCellDto {
   date: string;
   status: EntryStatus | 'open';
+  count: number | null;
   note: string | null;
 }
 
@@ -221,6 +236,7 @@ export interface TrackedDatesResponseDto {
 export interface CalendarEntryDto {
   habitId: string;
   status: EntryStatus;
+  count: number | null;
   note: string | null;
 }
 

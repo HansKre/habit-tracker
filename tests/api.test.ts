@@ -61,15 +61,22 @@ describe('API integration, auth, CSRF, and user isolation', () => {
       APP_URL: TEST_ORIGIN,
     };
 
-    const migrationPath = path.resolve(process.cwd(), 'drizzle/0000_magical_impossible_man.sql');
-    const sql = fs.readFileSync(migrationPath, 'utf8');
-    const statements = sql
-      .split('--> statement-breakpoint')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const drizzleDir = path.resolve(process.cwd(), 'drizzle');
+    const migrationFiles = fs
+      .readdirSync(drizzleDir)
+      .filter((name) => name.endsWith('.sql'))
+      .sort();
 
-    for (const stmt of statements) {
-      await env.DB.prepare(stmt).run();
+    for (const fileName of migrationFiles) {
+      const sql = fs.readFileSync(path.join(drizzleDir, fileName), 'utf8');
+      const statements = sql
+        .split('--> statement-breakpoint')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      for (const stmt of statements) {
+        await env.DB.prepare(stmt).run();
+      }
     }
 
     userACookie = await seedUserSession('sub-user-a', 'alice@example.com', 'Alice');
@@ -441,7 +448,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     expect(calA.year).toBe(2026);
     expect(calA.habits).toHaveLength(1);
     expect(calA.entriesByDate['2026-02-01']).toEqual([
-      { habitId: habit.id, status: 'success', note: 'Super Tempo' },
+      { habitId: habit.id, status: 'success', count: null, note: 'Super Tempo' },
     ]);
 
     const calBRes = await app.request(
@@ -587,5 +594,222 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     const userBDays = (await userBDaysRes.json()) as typeof page1;
     expect(userBDays.habits).toHaveLength(0);
     expect(userBDays.days.every((d) => Object.keys(d.entries).length === 0)).toBe(true);
+  });
+
+  it('supports small_counter and large_counter habits, editing habitType, rejecting super_fail, and returning counts across endpoints', async () => {
+    const csrfHeaders = {
+      Origin: TEST_ORIGIN,
+      'X-Requested-With': 'fetch',
+      'Content-Type': 'application/json',
+    };
+
+    const cookie = await seedUserSession('sub-counter', 'counter@example.com', 'Counter User');
+
+    // Create small_counter and large_counter habits
+    const smallRes = await app.request(
+      '/api/habits',
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({
+          name: 'Snacks',
+          icon: 'flame',
+          color: 'rose',
+          habitType: 'small_counter',
+        }),
+      },
+      env,
+    );
+    expect(smallRes.status).toBe(201);
+    const smallCreated = (await smallRes.json()) as {
+      habit: { id: string; habitType: string };
+    };
+    expect(smallCreated.habit.habitType).toBe('small_counter');
+
+    const largeRes = await app.request(
+      '/api/habits',
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({
+          name: 'Kalorien drüber',
+          icon: 'heart',
+          color: 'amber',
+          habitType: 'large_counter',
+        }),
+      },
+      env,
+    );
+    expect(largeRes.status).toBe(201);
+    const largeCreated = (await largeRes.json()) as {
+      habit: { id: string; habitType: string };
+    };
+    expect(largeCreated.habit.habitType).toBe('large_counter');
+
+    // Reject super_fail on both counter habit types
+    const smallSuperFail = await app.request(
+      `/api/habits/${smallCreated.habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({ date: '2026-04-01', status: 'super_fail' }),
+      },
+      env,
+    );
+    expect(smallSuperFail.status).toBe(400);
+
+    const largeSuperFail = await app.request(
+      `/api/habits/${largeCreated.habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({ date: '2026-04-01', status: 'super_fail' }),
+      },
+      env,
+    );
+    expect(largeSuperFail.status).toBe(400);
+
+    // Small counter: count 3 -> missed, count 0 -> success
+    const smallFailRes = await app.request(
+      `/api/habits/${smallCreated.habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({ date: '2026-04-02', status: 'missed', count: 3 }),
+      },
+      env,
+    );
+    expect(smallFailRes.status).toBe(200);
+    const smallFailBody = (await smallFailRes.json()) as {
+      entry: { status: string; count: number | null };
+    };
+    expect(smallFailBody.entry.status).toBe('missed');
+    expect(smallFailBody.entry.count).toBe(3);
+
+    const smallZeroRes = await app.request(
+      `/api/habits/${smallCreated.habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({ date: '2026-04-01', status: 'success', count: 0 }),
+      },
+      env,
+    );
+    expect(smallZeroRes.status).toBe(200);
+    const smallZeroBody = (await smallZeroRes.json()) as {
+      entry: { status: string; count: number | null };
+    };
+    expect(smallZeroBody.entry.status).toBe('success');
+    expect(smallZeroBody.entry.count).toBe(0);
+
+    // Large counter: count 350 -> missed, count 0 -> success
+    const largeFailRes = await app.request(
+      `/api/habits/${largeCreated.habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({ date: '2026-04-02', status: 'missed', count: 350 }),
+      },
+      env,
+    );
+    expect(largeFailRes.status).toBe(200);
+    const largeFailBody = (await largeFailRes.json()) as {
+      entry: { status: string; count: number | null };
+    };
+    expect(largeFailBody.entry.status).toBe('missed');
+    expect(largeFailBody.entry.count).toBe(350);
+
+    const largeZeroRes = await app.request(
+      `/api/habits/${largeCreated.habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({ date: '2026-04-01', status: 'success', count: 0 }),
+      },
+      env,
+    );
+    expect(largeZeroRes.status).toBe(200);
+
+    // Verify counts returned on /days, /today, /calendar, and /:id/entries
+    const daysRes = await app.request(
+      '/api/habits/days?cursor=2026-04-02&limit=2&minDate=2026-04-01',
+      { headers: { Cookie: cookie } },
+      env,
+    );
+    expect(daysRes.status).toBe(200);
+    const daysBody = (await daysRes.json()) as {
+      habits: Array<{ id: string; habitType: string }>;
+      days: Array<{
+        date: string;
+        entries: Record<string, { status: string; count: number | null }>;
+      }>;
+    };
+    expect(daysBody.days[0]?.entries[smallCreated.habit.id]?.count).toBe(3);
+    expect(daysBody.days[0]?.entries[largeCreated.habit.id]?.count).toBe(350);
+    expect(daysBody.days[1]?.entries[smallCreated.habit.id]?.count).toBe(0);
+
+    const todayRes = await app.request(
+      '/api/habits/today?date=2026-04-02',
+      { headers: { Cookie: cookie } },
+      env,
+    );
+    expect(todayRes.status).toBe(200);
+    const todayBody = (await todayRes.json()) as {
+      habits: Array<{ id: string; todayEntry: { count: number | null } | null }>;
+    };
+    expect(todayBody.habits.find((h) => h.id === smallCreated.habit.id)?.todayEntry?.count).toBe(3);
+    expect(todayBody.habits.find((h) => h.id === largeCreated.habit.id)?.todayEntry?.count).toBe(350);
+
+    const calRes = await app.request(
+      '/api/habits/calendar?year=2026',
+      { headers: { Cookie: cookie } },
+      env,
+    );
+    expect(calRes.status).toBe(200);
+    const calBody = (await calRes.json()) as {
+      habits: Array<{ id: string; habitType: string }>;
+      entriesByDate: Record<string, Array<{ habitId: string; status: string; count: number | null }>>;
+    };
+    expect(calBody.habits.find((h) => h.id === largeCreated.habit.id)?.habitType).toBe(
+      'large_counter',
+    );
+    expect(
+      calBody.entriesByDate['2026-04-02']?.find((e) => e.habitId === largeCreated.habit.id)?.count,
+    ).toBe(350);
+
+    const entriesRes = await app.request(
+      `/api/habits/${smallCreated.habit.id}/entries?date=2026-04-02&days=7`,
+      { headers: { Cookie: cookie } },
+      env,
+    );
+    expect(entriesRes.status).toBe(200);
+    const entriesBody = (await entriesRes.json()) as {
+      days: Array<{ date: string; count: number | null }>;
+    };
+    expect(entriesBody.days.find((d) => d.date === '2026-04-02')?.count).toBe(3);
+
+    // Edit habitType via PATCH and delete counter entry
+    const patchTypeRes = await app.request(
+      `/api/habits/${smallCreated.habit.id}`,
+      {
+        method: 'PATCH',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({ habitType: 'large_counter' }),
+      },
+      env,
+    );
+    expect(patchTypeRes.status).toBe(200);
+    const patched = (await patchTypeRes.json()) as { habit: { habitType: string } };
+    expect(patched.habit.habitType).toBe('large_counter');
+
+    const delEntryRes = await app.request(
+      `/api/habits/${smallCreated.habit.id}/entries?date=2026-04-02`,
+      {
+        method: 'DELETE',
+        headers: { ...csrfHeaders, Cookie: cookie },
+      },
+      env,
+    );
+    expect(delEntryRes.status).toBe(200);
   });
 });

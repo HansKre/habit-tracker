@@ -4,9 +4,11 @@ import {
   createHabitSchema,
   HABIT_COLORS,
   HABIT_ICONS,
+  HABIT_TYPES,
   type HabitColor,
   type HabitDto,
   type HabitIcon,
+  type HabitType,
 } from '@shared/schemas';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,7 +22,12 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { HABIT_COLOR_META, HABIT_ICON_META, HabitIconGlyph } from '@/lib/habit-meta';
+import {
+  HABIT_COLOR_META,
+  HABIT_ICON_META,
+  HABIT_TYPE_META,
+  HabitIconGlyph,
+} from '@/lib/habit-meta';
 import { useCreateHabit, useUpdateHabit } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
@@ -43,30 +50,46 @@ function HabitFormBody({
 
   const [name, setName] = useState(habit?.name ?? '');
   const [description, setDescription] = useState(habit?.description ?? '');
+  const [habitType, setHabitType] = useState<HabitType | null>(habit?.habitType ?? null);
   const [icon, setIcon] = useState<HabitIcon>(habit?.icon ?? 'check-circle');
   const [color, setColor] = useState<HabitColor>(habit?.color ?? 'emerald');
-  const [fieldErrors, setFieldErrors] = useState<{ name?: string; description?: string }>({});
+  const [fieldErrors, setFieldErrors] = useState<{
+    name?: string;
+    description?: string;
+    habitType?: string;
+  }>({});
 
   const isSubmitting = createHabit.isPending || updateHabit.isPending;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
 
+    if (!habitType) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        habitType: 'Bitte wähle eine Habit-Art aus.',
+      }));
+      return;
+    }
+
     const parsed = createHabitSchema.safeParse({
       name,
       description: description.trim() ? description : null,
       icon,
       color,
+      habitType,
     });
 
     if (!parsed.success) {
-      const nextErrors: { name?: string; description?: string } = {};
+      const nextErrors: { name?: string; description?: string; habitType?: string } = {};
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
         if (key === 'name' && !nextErrors.name) {
           nextErrors.name = issue.message;
         } else if (key === 'description' && !nextErrors.description) {
           nextErrors.description = issue.message;
+        } else if (key === 'habitType' && !nextErrors.habitType) {
+          nextErrors.habitType = issue.message;
         }
       }
       setFieldErrors(nextErrors);
@@ -102,12 +125,61 @@ function HabitFormBody({
         <DialogTitle>{isEdit ? 'Habit bearbeiten' : 'Neuen Habit anlegen'}</DialogTitle>
         <DialogDescription>
           {isEdit
-            ? 'Passe Name, Beschreibung, Icon oder Farbe deines Habits an.'
-            : 'Definiere eine klare tägliche Gewohnheit, die du verfolgen möchtest.'}
+            ? 'Passe Name, Beschreibung, Art, Icon oder Farbe deines Habits an.'
+            : 'Definiere eine klare tägliche Gewohnheit und wähle die passende Erfassungsart.'}
         </DialogDescription>
       </DialogHeader>
 
       <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <div className="space-y-2">
+          <Label>Art des Habits</Label>
+          <div className="grid gap-2" role="radiogroup" aria-label="Art des Habits">
+            {HABIT_TYPES.map((typeKey) => {
+              const meta = HABIT_TYPE_META[typeKey];
+              const TypeIcon = meta.icon;
+              const selected = habitType === typeKey;
+              return (
+                <button
+                  key={typeKey}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => {
+                    setHabitType(typeKey);
+                    setFieldErrors((prev) => ({ ...prev, habitType: undefined }));
+                  }}
+                  className={cn(
+                    'flex items-start gap-3 rounded-xl border p-2.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    selected
+                      ? 'border-primary bg-primary/[0.08] ring-2 ring-primary/20'
+                      : 'border-border bg-background hover:bg-accent/60',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                      selected
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-muted text-muted-foreground',
+                    )}
+                  >
+                    <TypeIcon className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium leading-tight">{meta.label}</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      {meta.description}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {fieldErrors.habitType ? (
+            <p className="text-xs font-medium text-destructive">{fieldErrors.habitType}</p>
+          ) : null}
+        </div>
+
         <div className="space-y-1.5">
           <Label htmlFor="habit-name">Name</Label>
           <Input
@@ -213,7 +285,7 @@ function HabitFormBody({
 export function HabitFormDialog({ open, onOpenChange, habit }: HabitFormDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         {open ? (
           <HabitFormBody
             key={habit?.id ?? 'new'}

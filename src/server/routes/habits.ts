@@ -9,6 +9,7 @@ import {
   entriesQuerySchema,
   HABIT_COLORS,
   HABIT_ICONS,
+  HABIT_TYPES,
   MIN_TRACKING_DATE,
   todayQuerySchema,
   trackedDatesQuerySchema,
@@ -22,6 +23,7 @@ import {
   type HabitEntryDto,
   type HabitIcon,
   type HabitTodayDto,
+  type HabitType,
   type TrackedDateSummaryDto,
 } from '@shared/schemas';
 import {
@@ -58,6 +60,13 @@ function toHabitColor(value: string | null): HabitColor {
   return 'emerald';
 }
 
+function toHabitType(value: string | null | undefined): HabitType {
+  if (value && (HABIT_TYPES as readonly string[]).includes(value)) {
+    return value as HabitType;
+  }
+  return 'comment';
+}
+
 function toHabitDto(row: HabitRow): HabitDto {
   return {
     id: row.id,
@@ -66,6 +75,7 @@ function toHabitDto(row: HabitRow): HabitDto {
     icon: toHabitIcon(row.icon),
     color: toHabitColor(row.color),
     targetType: row.targetType,
+    habitType: toHabitType(row.habitType),
     archivedAt: row.archivedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -78,6 +88,7 @@ function toEntryDto(row: HabitEntryRow): HabitEntryDto {
     habitId: row.habitId,
     date: row.date,
     status: row.status,
+    count: row.count ?? null,
     note: row.note,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -285,6 +296,7 @@ export const habitRoutes = new Hono<AppEnv>()
           habitId: habitEntries.habitId,
           date: habitEntries.date,
           status: habitEntries.status,
+          count: habitEntries.count,
           note: habitEntries.note,
         })
         .from(habitEntries)
@@ -306,6 +318,7 @@ export const habitRoutes = new Hono<AppEnv>()
       list.push({
         habitId: row.habitId,
         status: row.status,
+        count: row.count ?? null,
         note: row.note,
       });
       entriesByDate[row.date] = list;
@@ -338,6 +351,7 @@ export const habitRoutes = new Hono<AppEnv>()
       icon: body.icon,
       color: body.color,
       targetType: 'daily',
+      habitType: body.habitType,
       archivedAt: null,
       createdAt: now,
       updatedAt: now,
@@ -371,6 +385,7 @@ export const habitRoutes = new Hono<AppEnv>()
       description: body.description === undefined ? existing.description : body.description,
       icon: body.icon ?? existing.icon,
       color: body.color ?? existing.color,
+      habitType: body.habitType ?? existing.habitType,
       archivedAt: nextArchivedAt,
       updatedAt: now,
     };
@@ -464,13 +479,34 @@ export const habitRoutes = new Hono<AppEnv>()
     const body = c.req.valid('json');
 
     const habitRows = await c.var.db
-      .select({ id: habits.id })
+      .select({ id: habits.id, habitType: habits.habitType })
       .from(habits)
       .where(and(eq(habits.id, habitId), eq(habits.userId, user.id)))
       .limit(1);
 
-    if (!habitRows[0]) {
+    const habit = habitRows[0];
+    if (!habit) {
       return c.json({ error: 'Habit wurde nicht gefunden.' }, 404);
+    }
+
+    const habitType = toHabitType(habit.habitType);
+    let normalizedStatus: EntryStatus;
+    let normalizedCount: number | null | undefined;
+
+    if (habitType !== 'comment') {
+      if (body.status === 'super_fail') {
+        return c.json({ error: 'Super-Fail ist für Zähler-Habits nicht verfügbar.' }, 400);
+      }
+      if (typeof body.count === 'number') {
+        normalizedCount = body.count;
+        normalizedStatus = normalizedCount === 0 ? 'success' : 'missed';
+      } else {
+        normalizedStatus = body.status;
+        normalizedCount = body.status === 'success' ? 0 : 1;
+      }
+    } else {
+      normalizedStatus = body.status;
+      normalizedCount = body.count === undefined ? undefined : body.count;
     }
 
     const now = Date.now();
@@ -484,24 +520,20 @@ export const habitRoutes = new Hono<AppEnv>()
         habitId,
         userId: user.id,
         date: body.date,
-        status: body.status,
+        status: normalizedStatus,
+        count: normalizedCount ?? null,
         note: insertNote,
         createdAt: now,
         updatedAt: now,
       })
       .onConflictDoUpdate({
         target: [habitEntries.habitId, habitEntries.date],
-        set:
-          body.note === undefined
-            ? {
-                status: body.status,
-                updatedAt: now,
-              }
-            : {
-                status: body.status,
-                note: body.note,
-                updatedAt: now,
-              },
+        set: {
+          status: normalizedStatus,
+          ...(body.note !== undefined ? { note: body.note } : {}),
+          ...(normalizedCount !== undefined ? { count: normalizedCount } : {}),
+          updatedAt: now,
+        },
       });
 
     const savedRows = await c.var.db

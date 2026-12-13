@@ -11,12 +11,14 @@ import {
   buildDescendingDatePage,
   buildMonthDateKeys,
   calculateCurrentStreak,
+  calculateHabitCounterSummary,
   calculateHabitStats,
   calculateHabitWinningStreaks,
   calculateLongestStreak,
   calculateYearDayStats,
   clampTrackingDate,
   getDaysInMonth,
+  getEffectiveCount,
   getMonthWeekdayOffsetMondayFirst,
   shiftDateKey,
 } from '@shared/stats';
@@ -93,6 +95,43 @@ describe('shared schemas & date validation', () => {
     if (clearedNote.success) {
       expect(clearedNote.data.note).toBeNull();
     }
+  });
+
+  it('validates habitType on create/update and count on upsertEntrySchema', () => {
+    const smallHabit = createHabitSchema.safeParse({
+      name: 'Süßigkeiten',
+      habitType: 'small_counter',
+    });
+    expect(smallHabit.success).toBe(true);
+    if (smallHabit.success) {
+      expect(smallHabit.data.habitType).toBe('small_counter');
+    }
+
+    expect(
+      createHabitSchema.safeParse({
+        name: 'Test',
+        habitType: 'invalid_type',
+      }).success,
+    ).toBe(false);
+
+    expect(updateHabitSchema.safeParse({ habitType: 'large_counter' }).success).toBe(true);
+
+    expect(
+      upsertEntrySchema.safeParse({ date: '2026-11-23', status: 'success', count: 0 }).success,
+    ).toBe(true);
+    expect(
+      upsertEntrySchema.safeParse({ date: '2026-11-23', status: 'missed', count: 350 }).success,
+    ).toBe(true);
+    expect(
+      upsertEntrySchema.safeParse({ date: '2026-11-23', status: 'missed', count: -1 }).success,
+    ).toBe(false);
+    expect(
+      upsertEntrySchema.safeParse({ date: '2026-11-23', status: 'missed', count: 2.5 }).success,
+    ).toBe(false);
+    expect(
+      upsertEntrySchema.safeParse({ date: '2026-11-23', status: 'missed', count: 1_000_001 })
+        .success,
+    ).toBe(false);
   });
 });
 
@@ -270,5 +309,60 @@ describe('day-based calendar and annual statistics helpers', () => {
     expect(empty.streaks).toEqual([]);
     expect(empty.longestStreak).toBe(0);
     expect(empty.currentStreak).toBe(0);
+  });
+
+  it('computes effective counts and yearly counter summary accurately', () => {
+    expect(getEffectiveCount(null)).toBeNull();
+    expect(getEffectiveCount({ status: 'success', count: 0 })).toBe(0);
+    expect(getEffectiveCount({ status: 'missed', count: 350 })).toBe(350);
+    expect(getEffectiveCount({ status: 'success', count: null })).toBe(0);
+    expect(getEffectiveCount({ status: 'missed', count: null })).toBe(1);
+
+    const entriesByDate = {
+      '2026-01-02': [{ habitId: 'c1', status: 'success' as const, count: 0 }],
+      '2026-01-03': [{ habitId: 'c1', status: 'missed' as const, count: 1 }],
+      '2026-01-05': [{ habitId: 'c1', status: 'missed' as const, count: 3 }],
+      '2026-02-10': [{ habitId: 'c1', status: 'missed' as const, count: 5 }],
+      // After referenceDate -> must be ignored
+      '2026-03-01': [{ habitId: 'c1', status: 'missed' as const, count: 99 }],
+      // Different year -> must be ignored
+      '2025-12-31': [{ habitId: 'c1', status: 'missed' as const, count: 10 }],
+    };
+
+    const summary = calculateHabitCounterSummary('c1', 2026, entriesByDate, '2026-02-28');
+    expect(summary.trackedDays).toBe(4);
+    expect(summary.zeroDays).toBe(1);
+    expect(summary.failDays).toBe(3);
+    expect(summary.totalCount).toBe(9);
+    expect(summary.maxCount).toBe(5);
+    expect(summary.maxCountDate).toBe('2026-02-10');
+    expect(summary.avgOnFailDays).toBe(3);
+    expect(summary.avgPerTrackedDay).toBe(2.3);
+    expect(summary.smallBuckets).toEqual({
+      zero: 1,
+      one: 1,
+      two: 0,
+      three: 1,
+      fourPlus: 1,
+    });
+    expect(summary.monthly[0]).toEqual({
+      monthIndex0: 0,
+      total: 4,
+      failDays: 2,
+      zeroDays: 1,
+      max: 3,
+    });
+    expect(summary.monthly[1]).toEqual({
+      monthIndex0: 1,
+      total: 5,
+      failDays: 1,
+      zeroDays: 0,
+      max: 5,
+    });
+    expect(summary.failEntries).toEqual([
+      { date: '2026-01-03', count: 1 },
+      { date: '2026-01-05', count: 3 },
+      { date: '2026-02-10', count: 5 },
+    ]);
   });
 });

@@ -96,17 +96,33 @@ export function calculateLongestStreak(entries: ReadonlyArray<Pick<HabitEntryDto
   return longest;
 }
 
+export function getEffectiveCount(
+  entry: { status: EntryStatus; count?: number | null } | null | undefined,
+): number | null {
+  if (!entry) {
+    return null;
+  }
+  if (typeof entry.count === 'number') {
+    return entry.count;
+  }
+  return entry.status === 'success' ? 0 : 1;
+}
+
 export function calculateHabitStats(
-  entries: ReadonlyArray<Pick<HabitEntryDto, 'date' | 'status' | 'note'>>,
+  entries: ReadonlyArray<
+    Pick<HabitEntryDto, 'date' | 'status' | 'note'> & { count?: number | null }
+  >,
   referenceDate: string,
   createdAtMs: number,
   windowDays = 30,
 ): { days: HabitDayCellDto[]; stats: HabitStatsDto } {
   const statusByDate = new Map<string, EntryStatus>();
+  const countByDate = new Map<string, number | null>();
   const noteByDate = new Map<string, string | null>();
 
   for (const entry of entries) {
     statusByDate.set(entry.date, entry.status);
+    countByDate.set(entry.date, entry.count ?? null);
     noteByDate.set(entry.date, entry.note ?? null);
   }
 
@@ -114,6 +130,7 @@ export function calculateHabitStats(
   const days: HabitDayCellDto[] = dateList.map((date) => ({
     date,
     status: statusByDate.get(date) ?? 'open',
+    count: countByDate.get(date) ?? null,
     note: noteByDate.get(date) ?? null,
   }));
 
@@ -406,5 +423,145 @@ export function calculateHabitWinningStreaks(
     longestStreak,
     totalSuccessDays: successDates.length,
     streaks,
+  };
+}
+
+export interface HabitCounterMonthSummaryDto {
+  monthIndex0: number;
+  total: number;
+  failDays: number;
+  zeroDays: number;
+  max: number;
+}
+
+export interface HabitCounterSummaryDto {
+  habitId: string;
+  trackedDays: number;
+  zeroDays: number;
+  failDays: number;
+  totalCount: number;
+  maxCount: number;
+  maxCountDate: string | null;
+  avgOnFailDays: number;
+  avgPerTrackedDay: number;
+  monthly: HabitCounterMonthSummaryDto[];
+  smallBuckets: {
+    zero: number;
+    one: number;
+    two: number;
+    three: number;
+    fourPlus: number;
+  };
+  failEntries: Array<{ date: string; count: number }>;
+}
+
+export function calculateHabitCounterSummary(
+  habitId: string,
+  year: number,
+  entriesByDate: Record<
+    string,
+    ReadonlyArray<{ habitId: string; status: EntryStatus; count?: number | null }>
+  >,
+  referenceDate: string,
+): HabitCounterSummaryDto {
+  const yearPrefix = `${year}-`;
+  const monthly: HabitCounterMonthSummaryDto[] = Array.from({ length: 12 }, (_, idx) => ({
+    monthIndex0: idx,
+    total: 0,
+    failDays: 0,
+    zeroDays: 0,
+    max: 0,
+  }));
+
+  const smallBuckets = {
+    zero: 0,
+    one: 0,
+    two: 0,
+    three: 0,
+    fourPlus: 0,
+  };
+
+  let trackedDays = 0;
+  let zeroDays = 0;
+  let failDays = 0;
+  let totalCount = 0;
+  let maxCount = 0;
+  let maxCountDate: string | null = null;
+  const failEntries: Array<{ date: string; count: number }> = [];
+
+  const dates = Object.keys(entriesByDate).sort();
+  for (const date of dates) {
+    if (!date.startsWith(yearPrefix) || date > referenceDate) {
+      continue;
+    }
+    const entries = entriesByDate[date];
+    if (!entries) {
+      continue;
+    }
+    const match = entries.find((entry) => entry.habitId === habitId);
+    if (!match) {
+      continue;
+    }
+
+    const effectiveCount = getEffectiveCount(match);
+    if (effectiveCount === null) {
+      continue;
+    }
+
+    trackedDays += 1;
+    totalCount += effectiveCount;
+
+    const monthIdx = Number(date.slice(5, 7)) - 1;
+    const monthRow = monthly[monthIdx];
+
+    if (effectiveCount === 0) {
+      zeroDays += 1;
+      smallBuckets.zero += 1;
+      if (monthRow) {
+        monthRow.zeroDays += 1;
+      }
+    } else {
+      failDays += 1;
+      failEntries.push({ date, count: effectiveCount });
+      if (effectiveCount === 1) {
+        smallBuckets.one += 1;
+      } else if (effectiveCount === 2) {
+        smallBuckets.two += 1;
+      } else if (effectiveCount === 3) {
+        smallBuckets.three += 1;
+      } else {
+        smallBuckets.fourPlus += 1;
+      }
+
+      if (effectiveCount > maxCount) {
+        maxCount = effectiveCount;
+        maxCountDate = date;
+      }
+      if (monthRow) {
+        monthRow.total += effectiveCount;
+        monthRow.failDays += 1;
+        if (effectiveCount > monthRow.max) {
+          monthRow.max = effectiveCount;
+        }
+      }
+    }
+  }
+
+  const avgOnFailDays = failDays > 0 ? Math.round((totalCount / failDays) * 10) / 10 : 0;
+  const avgPerTrackedDay = trackedDays > 0 ? Math.round((totalCount / trackedDays) * 10) / 10 : 0;
+
+  return {
+    habitId,
+    trackedDays,
+    zeroDays,
+    failDays,
+    totalCount,
+    maxCount,
+    maxCountDate,
+    avgOnFailDays,
+    avgPerTrackedDay,
+    monthly,
+    smallBuckets,
+    failEntries,
   };
 }

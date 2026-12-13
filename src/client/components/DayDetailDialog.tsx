@@ -1,5 +1,6 @@
 import { CalendarCheck2, MessageSquareText, OctagonAlert, Pencil } from 'lucide-react';
 import type { CalendarEntryDto, HabitDto } from '@shared/schemas';
+import { getEffectiveCount } from '@shared/stats';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -10,7 +11,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { HABIT_COLOR_META, HabitIconGlyph } from '@/lib/habit-meta';
+import {
+  formatGermanNumber,
+  getSmallCounterTone,
+  HABIT_COLOR_META,
+  HabitIconGlyph,
+} from '@/lib/habit-meta';
 import { cn } from '@/lib/utils';
 
 interface DayDetailDialogProps {
@@ -82,6 +88,11 @@ export function DayDetailDialog({
                 {visibleHabits.map((habit) => {
                   const entry = entryByHabitId.get(habit.id);
                   const colorMeta = HABIT_COLOR_META[habit.color];
+                  const effectiveCount = entry ? getEffectiveCount(entry) : null;
+                  const smallTone =
+                    habit.habitType === 'small_counter' && effectiveCount !== null
+                      ? getSmallCounterTone(effectiveCount)
+                      : null;
 
                   return (
                     <div
@@ -114,19 +125,59 @@ export function DayDetailDialog({
                           </div>
                         </div>
 
-                        {entry?.status === 'success' ? (
+                        {!entry ? (
+                          <Badge variant="outline">Offen</Badge>
+                        ) : habit.habitType === 'small_counter' ? (
+                          effectiveCount === 0 ? (
+                            <Badge variant="success">0 · Erfolg</Badge>
+                          ) : (
+                            <Badge className={smallTone?.badgeClass}>
+                              {effectiveCount}× Fail
+                            </Badge>
+                          )
+                        ) : habit.habitType === 'large_counter' ? (
+                          effectiveCount === 0 ? (
+                            <Badge variant="success">0 · Erfolg</Badge>
+                          ) : (
+                            <Badge variant="missed">
+                              {formatGermanNumber(effectiveCount ?? 0)} · Fail
+                            </Badge>
+                          )
+                        ) : entry.status === 'success' ? (
                           <Badge variant="success">Erledigt</Badge>
-                        ) : entry?.status === 'super_fail' ? (
+                        ) : entry.status === 'super_fail' ? (
                           <Badge variant="superFail">
                             <OctagonAlert className="h-3 w-3" />
                             Super-Fail
                           </Badge>
-                        ) : entry?.status === 'missed' ? (
-                          <Badge variant="missed">Nicht erfolgreich</Badge>
                         ) : (
-                          <Badge variant="outline">Offen</Badge>
+                          <Badge variant="missed">Nicht erfolgreich</Badge>
                         )}
                       </div>
+
+                      {habit.habitType === 'small_counter' &&
+                      effectiveCount !== null &&
+                      effectiveCount > 0 &&
+                      smallTone ? (
+                        <div className="mt-2 flex items-center gap-1" aria-hidden="true">
+                          {Array.from({ length: Math.min(effectiveCount, 8) }).map((_, idx) => (
+                            <span
+                              key={idx}
+                              className={cn('h-2 w-2 rounded-full', smallTone.dotClass)}
+                            />
+                          ))}
+                          {effectiveCount > 8 ? (
+                            <span
+                              className={cn(
+                                'text-[11px] font-semibold tabular-nums',
+                                smallTone.textClass,
+                              )}
+                            >
+                              +{effectiveCount - 8}
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null}
 
                       {entry?.note ? (
                         <div className="mt-2 flex items-start gap-2 rounded-lg bg-muted/50 px-2.5 py-2 text-xs text-muted-foreground">

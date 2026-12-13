@@ -24,7 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
-import { HABIT_COLOR_META, HabitIconGlyph } from '@/lib/habit-meta';
+import { HABIT_COLOR_META, HABIT_TYPE_META, HabitIconGlyph } from '@/lib/habit-meta';
 import {
   useDaysFeed,
   useDeleteHabit,
@@ -79,6 +79,19 @@ export function TodayPage() {
   const habits = useMemo(() => pages?.[0]?.habits ?? [], [pages]);
   const days = useMemo(() => pages?.flatMap((page) => page.days) ?? [], [pages]);
 
+  const hasCommentHabit = useMemo(
+    () => habits.some((h) => h.habitType === 'comment'),
+    [habits],
+  );
+  const hasSmallCounterHabit = useMemo(
+    () => habits.some((h) => h.habitType === 'small_counter'),
+    [habits],
+  );
+  const hasLargeCounterHabit = useMemo(
+    () => habits.some((h) => h.habitType === 'large_counter'),
+    [habits],
+  );
+
   function handleJumpDate(nextDate: string) {
     if (!nextDate) {
       return;
@@ -128,6 +141,16 @@ export function TodayPage() {
 
   function handleResetEntry(habitId: string, date: string) {
     deleteEntry.mutate({ habitId, date });
+  }
+
+  function handleSetCounter(habitId: string, date: string, count: number) {
+    upsertEntry.mutate({
+      habitId,
+      date,
+      status: count === 0 ? 'success' : 'missed',
+      count,
+      feedback: 'counter',
+    });
   }
 
   function handleArchive(habitId: string) {
@@ -183,6 +206,11 @@ export function TodayPage() {
                     className={cn('h-3.5 w-3.5', colorMeta.iconText)}
                   />
                   <span>{habit.name}</span>
+                  {habit.habitType !== 'comment' ? (
+                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      {HABIT_TYPE_META[habit.habitType].shortLabel}
+                    </span>
+                  ) : null}
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <button
@@ -214,16 +242,31 @@ export function TodayPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1">
-              <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" /> Ja
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <X className="h-3 w-3 text-rose-500" aria-hidden="true" /> Nein
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <OctagonAlert className="h-3 w-3 text-red-700 dark:text-red-400" aria-hidden="true" />{' '}
-              Super-Fail
-            </span>
+            {hasCommentHabit ? (
+              <>
+                <span className="inline-flex items-center gap-1">
+                  <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" /> Ja
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <X className="h-3 w-3 text-rose-500" aria-hidden="true" /> Nein
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <OctagonAlert className="h-3 w-3 text-red-700 dark:text-red-400" aria-hidden="true" />{' '}
+                  Super-Fail
+                </span>
+              </>
+            ) : null}
+            {hasSmallCounterHabit ? (
+              <span className="inline-flex items-center gap-1">
+                <X className="h-3 w-3 text-rose-500" aria-hidden="true" /> +1 Zähler ·{' '}
+                <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" /> −1 / 0
+              </span>
+            ) : null}
+            {hasLargeCounterHabit ? (
+              <span className="inline-flex items-center gap-1">
+                Zahlenfeld: 0 = Erfolg · &gt; 0 = Fail
+              </span>
+            ) : null}
             <span className="inline-flex items-center gap-1.5">
               <span
                 className="inline-block h-2.5 w-2.5 rounded-sm border border-dashed border-amber-500/80 bg-amber-500/15"
@@ -279,6 +322,7 @@ export function TodayPage() {
               yesterdayKey={yesterdayKey}
               onSetStatus={handleSetStatus}
               onSaveNote={handleSaveNote}
+              onSetCounter={handleSetCounter}
               onResetEntry={handleResetEntry}
             />
           ))}
