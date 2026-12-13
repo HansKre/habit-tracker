@@ -120,17 +120,12 @@ export function isCounterHabitType(habitType: HabitType): boolean {
 }
 
 export function isImplicitCounterSuccessDate(
-  habit: Pick<HabitDto, 'habitType' | 'createdAt' | 'archivedAt'>,
+  habit: Pick<HabitDto, 'habitType' | 'archivedAt'>,
   dateKey: string,
   todayKey: string,
   formatDateFromMs: (ms: number) => string = formatUtcMsToDateKey,
 ): boolean {
   if (!isCounterHabitType(habit.habitType) || dateKey < MIN_TRACKING_DATE || dateKey > todayKey) {
-    return false;
-  }
-  const rawStart = formatDateFromMs(habit.createdAt);
-  const startDate = rawStart < MIN_TRACKING_DATE ? MIN_TRACKING_DATE : rawStart;
-  if (dateKey < startDate) {
     return false;
   }
   if (habit.archivedAt !== null) {
@@ -163,11 +158,11 @@ export function calculateHabitStats(
     effectiveEntries.push({ date: entry.date, status: entry.status });
   }
 
-  if (options?.habitType && isCounterHabitType(options.habitType)) {
-    const rawStart = formatUtcMsToDateKey(createdAtMs);
-    const startDate = rawStart < MIN_TRACKING_DATE ? MIN_TRACKING_DATE : rawStart;
+  const isCounter = Boolean(options?.habitType && isCounterHabitType(options.habitType));
+  if (isCounter) {
+    const startDate = MIN_TRACKING_DATE;
     const archivedDate =
-      options.archivedAt != null ? formatUtcMsToDateKey(options.archivedAt) : null;
+      options?.archivedAt != null ? formatUtcMsToDateKey(options.archivedAt) : null;
     const endDate =
       archivedDate !== null && archivedDate < referenceDate ? archivedDate : referenceDate;
 
@@ -194,8 +189,8 @@ export function calculateHabitStats(
     (d) => d.status === 'missed' || d.status === 'super_fail',
   ).length;
 
-  const createdDateKey = formatUtcMsToDateKey(createdAtMs);
-  const daysSinceCreation = Math.max(1, diffDaysBetween(createdDateKey, referenceDate) + 1);
+  const effectiveStartDate = isCounter ? MIN_TRACKING_DATE : formatUtcMsToDateKey(createdAtMs);
+  const daysSinceCreation = Math.max(1, diffDaysBetween(effectiveStartDate, referenceDate) + 1);
   const trackedWindowDays = Math.min(windowDays, daysSinceCreation);
 
   const successRate30Days = Math.min(
@@ -622,7 +617,7 @@ export function calculateHabitCounterSummary(
 }
 
 export function expandImplicitCounterEntries(
-  habits: ReadonlyArray<Pick<HabitDto, 'id' | 'habitType' | 'createdAt' | 'archivedAt'>>,
+  habits: ReadonlyArray<Pick<HabitDto, 'id' | 'habitType' | 'archivedAt'>>,
   entriesByDate: Record<string, ReadonlyArray<CalendarEntryDto>>,
   fromDateKey: string,
   toDateKey: string,
@@ -644,8 +639,7 @@ export function expandImplicitCounterEntries(
     if (!isCounterHabitType(habit.habitType)) {
       continue;
     }
-    const createdDate = formatDateFromMs(habit.createdAt);
-    const habitStart = createdDate > effectiveFrom ? createdDate : effectiveFrom;
+    const habitStart = effectiveFrom;
     const archivedDate =
       habit.archivedAt !== null ? formatDateFromMs(habit.archivedAt) : null;
     const habitEnd =

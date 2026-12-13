@@ -844,14 +844,14 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     expect(createRes.status).toBe(201);
     const { habit } = (await createRes.json()) as { habit: { id: string } };
 
-    // Set createdAt to 2026-06-01T10:00:00Z so 2026-06-01..2026-06-04 (4 days) are active
+    // Set createdAt to 2026-06-01T10:00:00Z; implicit success still applies from MIN_TRACKING_DATE (2026-01-01)
     const db = createDb(env.DB);
     const createdAtMs = Date.UTC(2026, 5, 1, 10, 0, 0);
     await db.update(habits).set({ createdAt: createdAtMs }).where(eq(habits.id, habit.id));
 
-    // Without posting any entry, /today should treat 2026-06-04 as success (count 0) with streak 4
+    // Even before createdAt, /today on 2026-01-04 should treat 2026-01-01..2026-01-04 as success (count 0) with streak 4
     const todayRes = await app.request(
-      '/api/habits/today?date=2026-06-04',
+      '/api/habits/today?date=2026-01-04',
       { headers: { Cookie: cookie } },
       env,
     );
@@ -868,9 +868,9 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     expect(lcToday?.todayEntry?.count).toBe(0);
     expect(lcToday?.currentStreak).toBe(4);
 
-    // /:id/entries should also treat 2026-06-01..2026-06-04 as success (count 0)
+    // /:id/entries should also treat 2026-01-01..2026-01-04 as success (count 0) while 2025-12-31 remains open
     const entriesRes = await app.request(
-      `/api/habits/${habit.id}/entries?date=2026-06-04&days=7`,
+      `/api/habits/${habit.id}/entries?date=2026-01-04&days=7`,
       { headers: { Cookie: cookie } },
       env,
     );
@@ -888,24 +888,35 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     expect(entriesBody.stats.longestStreak).toBe(4);
     expect(entriesBody.stats.completedDays30).toBe(4);
     expect(entriesBody.stats.successRate30Days).toBe(100);
-    expect(entriesBody.days.find((d) => d.date === '2026-06-04')?.status).toBe('success');
-    expect(entriesBody.days.find((d) => d.date === '2026-06-04')?.count).toBe(0);
-    expect(entriesBody.days.find((d) => d.date === '2026-05-31')?.status).toBe('open');
+    expect(entriesBody.days.find((d) => d.date === '2026-01-04')?.status).toBe('success');
+    expect(entriesBody.days.find((d) => d.date === '2026-01-04')?.count).toBe(0);
+    expect(entriesBody.days.find((d) => d.date === '2025-12-31')?.status).toBe('open');
 
-    // Posting 350 on 2026-06-04 overrides to missed and breaks currentStreak to 0
+    // Also verify dates immediately before createdAt (e.g. 2026-05-31) are success (count 0)
+    const juneEntriesRes = await app.request(
+      `/api/habits/${habit.id}/entries?date=2026-06-04&days=7`,
+      { headers: { Cookie: cookie } },
+      env,
+    );
+    expect(juneEntriesRes.status).toBe(200);
+    const juneEntriesBody = (await juneEntriesRes.json()) as typeof entriesBody;
+    expect(juneEntriesBody.days.find((d) => d.date === '2026-05-31')?.status).toBe('success');
+    expect(juneEntriesBody.days.find((d) => d.date === '2026-05-31')?.count).toBe(0);
+
+    // Posting 350 on 2026-01-04 overrides to missed and breaks currentStreak to 0
     const failRes = await app.request(
       `/api/habits/${habit.id}/entries`,
       {
         method: 'POST',
         headers: { ...csrfHeaders, Cookie: cookie },
-        body: JSON.stringify({ date: '2026-06-04', status: 'missed', count: 350 }),
+        body: JSON.stringify({ date: '2026-01-04', status: 'missed', count: 350 }),
       },
       env,
     );
     expect(failRes.status).toBe(200);
 
     const todayAfterFailRes = await app.request(
-      '/api/habits/today?date=2026-06-04',
+      '/api/habits/today?date=2026-01-04',
       { headers: { Cookie: cookie } },
       env,
     );
@@ -917,7 +928,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
 
     // Deleting the fail entry restores implicit 0 success and streak 4
     const deleteFailRes = await app.request(
-      `/api/habits/${habit.id}/entries?date=2026-06-04`,
+      `/api/habits/${habit.id}/entries?date=2026-01-04`,
       {
         method: 'DELETE',
         headers: { ...csrfHeaders, Cookie: cookie },
@@ -927,7 +938,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     expect(deleteFailRes.status).toBe(200);
 
     const todayRestoredRes = await app.request(
-      '/api/habits/today?date=2026-06-04',
+      '/api/habits/today?date=2026-01-04',
       { headers: { Cookie: cookie } },
       env,
     );
@@ -944,7 +955,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
         method: 'POST',
         headers: { ...csrfHeaders, Cookie: cookie },
         body: JSON.stringify({
-          date: '2026-06-03',
+          date: '2026-01-03',
           status: 'success',
           count: 0,
           note: 'Kein extra Zucker heute',
@@ -969,7 +980,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
         method: 'POST',
         headers: { ...csrfHeaders, Cookie: cookie },
         body: JSON.stringify({
-          date: '2026-06-03',
+          date: '2026-01-03',
           status: 'missed',
           count: 200,
         }),
@@ -1018,12 +1029,12 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     const { habit } = (await createRes.json()) as { habit: { id: string } };
 
     const db = createDb(env.DB);
-    const createdAtMs = Date.UTC(2026, 6, 1, 10, 0, 0); // 2026-07-01..2026-07-03 (3 days)
+    const createdAtMs = Date.UTC(2026, 6, 1, 10, 0, 0); // created 2026-07-01, active from MIN_TRACKING_DATE (2026-01-01)
     await db.update(habits).set({ createdAt: createdAtMs }).where(eq(habits.id, habit.id));
 
-    // Untouched small_counter returns implicit success (count 0) and streak 3 on /today
+    // Untouched small_counter returns implicit success (count 0) and streak 3 on /today even before createdAt
     const todayRes = await app.request(
-      '/api/habits/today?date=2026-07-03',
+      '/api/habits/today?date=2026-01-03',
       { headers: { Cookie: cookie } },
       env,
     );
@@ -1040,9 +1051,9 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     expect(scToday?.todayEntry?.count).toBe(0);
     expect(scToday?.currentStreak).toBe(3);
 
-    // /:id/entries reflects implicit 0 days in days & stats
+    // /:id/entries reflects implicit 0 days from MIN_TRACKING_DATE while 2025-12-31 stays open
     const entriesRes = await app.request(
-      `/api/habits/${habit.id}/entries?date=2026-07-03&days=7`,
+      `/api/habits/${habit.id}/entries?date=2026-01-03&days=7`,
       { headers: { Cookie: cookie } },
       env,
     );
@@ -1053,8 +1064,9 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     };
     expect(entriesBody.stats.currentStreak).toBe(3);
     expect(entriesBody.stats.completedDays30).toBe(3);
-    expect(entriesBody.days.find((d) => d.date === '2026-07-02')?.status).toBe('success');
-    expect(entriesBody.days.find((d) => d.date === '2026-07-02')?.count).toBe(0);
+    expect(entriesBody.days.find((d) => d.date === '2026-01-02')?.status).toBe('success');
+    expect(entriesBody.days.find((d) => d.date === '2026-01-02')?.count).toBe(0);
+    expect(entriesBody.days.find((d) => d.date === '2025-12-31')?.status).toBe('open');
 
     // Save comment on implicit-0 day, then increment counter -> preserves comment, then clear comment
     const noteRes = await app.request(
@@ -1063,7 +1075,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
         method: 'POST',
         headers: { ...csrfHeaders, Cookie: cookie },
         body: JSON.stringify({
-          date: '2026-07-03',
+          date: '2026-01-03',
           status: 'success',
           count: 0,
           note: 'Stark geblieben',
@@ -1079,7 +1091,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
         method: 'POST',
         headers: { ...csrfHeaders, Cookie: cookie },
         body: JSON.stringify({
-          date: '2026-07-03',
+          date: '2026-01-03',
           status: 'missed',
           count: 2,
         }),
@@ -1102,7 +1114,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
         method: 'POST',
         headers: { ...csrfHeaders, Cookie: cookie },
         body: JSON.stringify({
-          date: '2026-07-03',
+          date: '2026-01-03',
           status: 'missed',
           count: 2,
           note: '',
@@ -1119,7 +1131,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
 
     // Deleting the fail entry restores implicit 0 success and streak 3
     const delRes = await app.request(
-      `/api/habits/${habit.id}/entries?date=2026-07-03`,
+      `/api/habits/${habit.id}/entries?date=2026-01-03`,
       {
         method: 'DELETE',
         headers: { ...csrfHeaders, Cookie: cookie },
@@ -1129,7 +1141,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     expect(delRes.status).toBe(200);
 
     const todayRestoredRes = await app.request(
-      '/api/habits/today?date=2026-07-03',
+      '/api/habits/today?date=2026-01-03',
       { headers: { Cookie: cookie } },
       env,
     );

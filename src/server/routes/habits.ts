@@ -31,7 +31,6 @@ import {
   buildDescendingDatePage,
   calculateCurrentStreak,
   calculateHabitStats,
-  formatUtcMsToDateKey,
   getUtcDateKey,
   isCounterHabitType,
   isImplicitCounterSuccessDate,
@@ -170,9 +169,7 @@ export const habitRoutes = new Hono<AppEnv>()
       }
 
       if (isCounterHabitType(habitDto.habitType)) {
-        const rawStart = formatUtcMsToDateKey(habit.createdAt);
-        const startDate = rawStart < MIN_TRACKING_DATE ? MIN_TRACKING_DATE : rawStart;
-        const rangeStart = startDate > lookbackDate ? startDate : lookbackDate;
+        const rangeStart = MIN_TRACKING_DATE > lookbackDate ? MIN_TRACKING_DATE : lookbackDate;
         for (const d of buildDateRange(rangeStart, referenceDate)) {
           if (!statusByDate.has(d)) {
             statusByDate.set(d, 'success');

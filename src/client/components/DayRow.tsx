@@ -805,7 +805,7 @@ function LargeCounterHabitTile({
               isImplicitSuccess
                 ? '0 (automatisch Erfolg · Wert > 0 als Fail eingeben)'
                 : effectiveStatus === null
-                  ? 'Vor Erstellung des Habits · Eingabe speichert Wert (0 = Erfolg, > 0 = Fail)'
+                  ? 'Eingabe speichert Wert (0 = Erfolg, > 0 = Fail)'
                   : `${formatGermanNumber(effectiveCount ?? 0)} (${effectiveStatus === 'success' ? 'Erfolg' : 'Fail'})`
             }
             className={cn(

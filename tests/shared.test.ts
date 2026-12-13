@@ -368,7 +368,7 @@ describe('day-based calendar and annual statistics helpers', () => {
     ]);
   });
 
-  it('treats both small_counter and large_counter habits as implicitly fulfilled (0 = success) on active dates without explicit entries', () => {
+  it('treats both small_counter and large_counter habits as implicitly fulfilled (0 = success) from MIN_TRACKING_DATE regardless of createdAt', () => {
     const createdAt = Date.UTC(2026, 4, 2, 9, 0, 0); // 2026-05-02
     const archivedAt = Date.UTC(2026, 4, 5, 18, 0, 0); // 2026-05-05
 
@@ -398,9 +398,13 @@ describe('day-based calendar and annual statistics helpers', () => {
     };
 
     expect(isImplicitCounterSuccessDate(commentHabit, '2026-05-03', '2026-05-06')).toBe(false);
-    expect(isImplicitCounterSuccessDate(smallHabit, '2026-05-01', '2026-05-06')).toBe(false);
+    expect(isImplicitCounterSuccessDate(smallHabit, '2025-12-31', '2026-05-06')).toBe(false);
+    expect(isImplicitCounterSuccessDate(smallHabit, '2026-01-01', '2026-05-06')).toBe(true);
+    expect(isImplicitCounterSuccessDate(smallHabit, '2026-05-01', '2026-05-06')).toBe(true);
     expect(isImplicitCounterSuccessDate(smallHabit, '2026-05-03', '2026-05-06')).toBe(true);
-    expect(isImplicitCounterSuccessDate(activeLarge, '2026-05-01', '2026-05-06')).toBe(false);
+    expect(isImplicitCounterSuccessDate(activeLarge, '2025-12-31', '2026-05-06')).toBe(false);
+    expect(isImplicitCounterSuccessDate(activeLarge, '2026-01-01', '2026-05-06')).toBe(true);
+    expect(isImplicitCounterSuccessDate(activeLarge, '2026-05-01', '2026-05-06')).toBe(true);
     expect(isImplicitCounterSuccessDate(activeLarge, '2026-05-02', '2026-05-06')).toBe(true);
     expect(isImplicitCounterSuccessDate(activeLarge, '2026-05-06', '2026-05-06')).toBe(true);
     expect(isImplicitCounterSuccessDate(activeLarge, '2026-05-07', '2026-05-06')).toBe(false);
@@ -417,45 +421,54 @@ describe('day-based calendar and annual statistics helpers', () => {
     const expanded = expandImplicitCounterEntries(
       [activeLarge, archivedLarge, smallHabit, commentHabit],
       rawEntries,
+      '2025-12-31',
+      '2026-05-10',
+      '2026-05-06',
+    );
+
+    expect(expanded['2025-12-31']).toBeUndefined();
+
+    const expandedMay = expandImplicitCounterEntries(
+      [activeLarge, archivedLarge, smallHabit, commentHabit],
+      rawEntries,
       '2026-05-01',
       '2026-05-10',
       '2026-05-06',
     );
 
-    expect(expanded['2026-05-01']).toBeUndefined();
-    expect(expanded['2026-05-02']).toEqual([
+    expect(expandedMay['2026-05-01']).toEqual([
       { habitId: 'lc-1', status: 'success', count: 0, note: null },
       { habitId: 'lc-2', status: 'success', count: 0, note: null },
       { habitId: 'sc-1', status: 'success', count: 0, note: null },
     ]);
-    expect(expanded['2026-05-04']).toEqual([
+    expect(expandedMay['2026-05-04']).toEqual([
       { habitId: 'lc-1', status: 'missed', count: 250, note: null },
       { habitId: 'sc-1', status: 'missed', count: 2, note: 'Schokolade' },
       { habitId: 'lc-2', status: 'success', count: 0, note: null },
     ]);
-    expect(expanded['2026-05-06']).toEqual([
+    expect(expandedMay['2026-05-06']).toEqual([
       { habitId: 'lc-1', status: 'success', count: 0, note: null },
       { habitId: 'sc-1', status: 'success', count: 0, note: null },
     ]);
 
-    const streaks = calculateHabitWinningStreaks('lc-1', expanded, '2026-05-06');
-    expect(streaks.longestStreak).toBe(2);
+    const streaks = calculateHabitWinningStreaks('lc-1', expandedMay, '2026-05-06');
+    expect(streaks.longestStreak).toBe(3);
     expect(streaks.currentStreak).toBe(2);
-    expect(streaks.totalSuccessDays).toBe(4);
+    expect(streaks.totalSuccessDays).toBe(5);
 
-    const smallStreaks = calculateHabitWinningStreaks('sc-1', expanded, '2026-05-06');
-    expect(smallStreaks.longestStreak).toBe(2);
+    const smallStreaks = calculateHabitWinningStreaks('sc-1', expandedMay, '2026-05-06');
+    expect(smallStreaks.longestStreak).toBe(3);
     expect(smallStreaks.currentStreak).toBe(2);
-    expect(smallStreaks.totalSuccessDays).toBe(4);
+    expect(smallStreaks.totalSuccessDays).toBe(5);
 
-    const summary = calculateHabitCounterSummary('lc-1', 2026, expanded, '2026-05-06');
-    expect(summary.trackedDays).toBe(5);
-    expect(summary.zeroDays).toBe(4);
+    const summary = calculateHabitCounterSummary('lc-1', 2026, expandedMay, '2026-05-06');
+    expect(summary.trackedDays).toBe(6);
+    expect(summary.zeroDays).toBe(5);
     expect(summary.failDays).toBe(1);
     expect(summary.totalCount).toBe(250);
 
-    const yearStats = calculateYearDayStats(2026, '2026-05-06', expanded, new Set(['lc-1', 'sc-1']));
-    expect(yearStats.allCompletedDays).toBe(4);
+    const yearStats = calculateYearDayStats(2026, '2026-05-06', expandedMay, new Set(['lc-1', 'sc-1']));
+    expect(yearStats.allCompletedDays).toBe(5);
 
     const largeHabitStats = calculateHabitStats(
       [{ date: '2026-05-04', status: 'missed', count: 250, note: null }],
@@ -465,10 +478,11 @@ describe('day-based calendar and annual statistics helpers', () => {
       { habitType: 'large_counter', archivedAt: null },
     );
     expect(largeHabitStats.stats.currentStreak).toBe(2);
-    expect(largeHabitStats.stats.longestStreak).toBe(2);
-    expect(largeHabitStats.stats.completedDays30).toBe(4);
+    expect(largeHabitStats.stats.longestStreak).toBe(123);
+    expect(largeHabitStats.stats.completedDays30).toBe(29);
     expect(largeHabitStats.stats.missedDays30).toBe(1);
-    expect(largeHabitStats.stats.successRate30Days).toBe(80);
+    expect(largeHabitStats.stats.trackedWindowDays).toBe(30);
+    expect(largeHabitStats.stats.successRate30Days).toBe(97);
 
     const smallHabitStats = calculateHabitStats(
       [{ date: '2026-05-04', status: 'missed', count: 2, note: 'Schokolade' }],
@@ -478,9 +492,24 @@ describe('day-based calendar and annual statistics helpers', () => {
       { habitType: 'small_counter', archivedAt: null },
     );
     expect(smallHabitStats.stats.currentStreak).toBe(2);
-    expect(smallHabitStats.stats.longestStreak).toBe(2);
-    expect(smallHabitStats.stats.completedDays30).toBe(4);
+    expect(smallHabitStats.stats.longestStreak).toBe(123);
+    expect(smallHabitStats.stats.completedDays30).toBe(29);
     expect(smallHabitStats.stats.missedDays30).toBe(1);
-    expect(smallHabitStats.stats.successRate30Days).toBe(80);
+    expect(smallHabitStats.stats.trackedWindowDays).toBe(30);
+    expect(smallHabitStats.stats.successRate30Days).toBe(97);
+
+    const janBoundedStats = calculateHabitStats(
+      [{ date: '2026-01-04', status: 'missed', count: 100, note: null }],
+      '2026-01-05',
+      createdAt,
+      30,
+      { habitType: 'large_counter', archivedAt: null },
+    );
+    expect(janBoundedStats.stats.completedDays30).toBe(4);
+    expect(janBoundedStats.stats.missedDays30).toBe(1);
+    expect(janBoundedStats.stats.trackedWindowDays).toBe(5);
+    expect(janBoundedStats.stats.successRate30Days).toBe(80);
+    expect(janBoundedStats.stats.longestStreak).toBe(3);
+    expect(janBoundedStats.stats.currentStreak).toBe(1);
   });
 });
