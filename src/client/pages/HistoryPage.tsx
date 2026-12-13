@@ -13,7 +13,9 @@ import { MIN_TRACKING_DATE, type CalendarEntryDto, type HabitDto } from '@shared
 import {
   buildMonthDateKeys,
   calculateYearDayStats,
+  expandImplicitCounterEntries,
   formatLocalDateKey,
+  formatLocalDateKeyFromMs,
   getEffectiveCount,
   getMonthWeekdayOffsetMondayFirst,
 } from '@shared/stats';
@@ -473,7 +475,20 @@ export function HistoryPage() {
   const { data, isLoading, isError, refetch } = useYearCalendar(selectedYear);
 
   const habits = useMemo(() => data?.habits ?? [], [data]);
-  const entriesByDate = useMemo(() => data?.entriesByDate ?? {}, [data]);
+  const rawEntriesByDate = useMemo(() => data?.entriesByDate ?? {}, [data]);
+
+  const entriesByDate = useMemo(
+    () =>
+      expandImplicitCounterEntries(
+        habits,
+        rawEntriesByDate,
+        `${selectedYear}-01-01`,
+        `${selectedYear}-12-31`,
+        todayKey,
+        formatLocalDateKeyFromMs,
+      ),
+    [habits, rawEntriesByDate, selectedYear, todayKey],
+  );
 
   const habitById = useMemo(() => {
     const map = new Map<string, HabitDto>();

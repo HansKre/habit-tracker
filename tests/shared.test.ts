@@ -17,9 +17,11 @@ import {
   calculateLongestStreak,
   calculateYearDayStats,
   clampTrackingDate,
+  expandImplicitCounterEntries,
   getDaysInMonth,
   getEffectiveCount,
   getMonthWeekdayOffsetMondayFirst,
+  isImplicitCounterSuccessDate,
   shiftDateKey,
 } from '@shared/stats';
 
@@ -364,5 +366,121 @@ describe('day-based calendar and annual statistics helpers', () => {
       { date: '2026-01-05', count: 3 },
       { date: '2026-02-10', count: 5 },
     ]);
+  });
+
+  it('treats both small_counter and large_counter habits as implicitly fulfilled (0 = success) on active dates without explicit entries', () => {
+    const createdAt = Date.UTC(2026, 4, 2, 9, 0, 0); // 2026-05-02
+    const archivedAt = Date.UTC(2026, 4, 5, 18, 0, 0); // 2026-05-05
+
+    const activeLarge = {
+      id: 'lc-1',
+      habitType: 'large_counter' as const,
+      createdAt,
+      archivedAt: null,
+    };
+    const archivedLarge = {
+      id: 'lc-2',
+      habitType: 'large_counter' as const,
+      createdAt,
+      archivedAt,
+    };
+    const smallHabit = {
+      id: 'sc-1',
+      habitType: 'small_counter' as const,
+      createdAt,
+      archivedAt: null,
+    };
+    const commentHabit = {
+      id: 'ch-1',
+      habitType: 'comment' as const,
+      createdAt,
+      archivedAt: null,
+    };
+
+    expect(isImplicitCounterSuccessDate(commentHabit, '2026-05-03', '2026-05-06')).toBe(false);
+    expect(isImplicitCounterSuccessDate(smallHabit, '2026-05-01', '2026-05-06')).toBe(false);
+    expect(isImplicitCounterSuccessDate(smallHabit, '2026-05-03', '2026-05-06')).toBe(true);
+    expect(isImplicitCounterSuccessDate(activeLarge, '2026-05-01', '2026-05-06')).toBe(false);
+    expect(isImplicitCounterSuccessDate(activeLarge, '2026-05-02', '2026-05-06')).toBe(true);
+    expect(isImplicitCounterSuccessDate(activeLarge, '2026-05-06', '2026-05-06')).toBe(true);
+    expect(isImplicitCounterSuccessDate(activeLarge, '2026-05-07', '2026-05-06')).toBe(false);
+    expect(isImplicitCounterSuccessDate(archivedLarge, '2026-05-05', '2026-05-06')).toBe(true);
+    expect(isImplicitCounterSuccessDate(archivedLarge, '2026-05-06', '2026-05-06')).toBe(false);
+
+    const rawEntries = {
+      '2026-05-04': [
+        { habitId: 'lc-1', status: 'missed' as const, count: 250, note: null },
+        { habitId: 'sc-1', status: 'missed' as const, count: 2, note: 'Schokolade' },
+      ],
+    };
+
+    const expanded = expandImplicitCounterEntries(
+      [activeLarge, archivedLarge, smallHabit, commentHabit],
+      rawEntries,
+      '2026-05-01',
+      '2026-05-10',
+      '2026-05-06',
+    );
+
+    expect(expanded['2026-05-01']).toBeUndefined();
+    expect(expanded['2026-05-02']).toEqual([
+      { habitId: 'lc-1', status: 'success', count: 0, note: null },
+      { habitId: 'lc-2', status: 'success', count: 0, note: null },
+      { habitId: 'sc-1', status: 'success', count: 0, note: null },
+    ]);
+    expect(expanded['2026-05-04']).toEqual([
+      { habitId: 'lc-1', status: 'missed', count: 250, note: null },
+      { habitId: 'sc-1', status: 'missed', count: 2, note: 'Schokolade' },
+      { habitId: 'lc-2', status: 'success', count: 0, note: null },
+    ]);
+    expect(expanded['2026-05-06']).toEqual([
+      { habitId: 'lc-1', status: 'success', count: 0, note: null },
+      { habitId: 'sc-1', status: 'success', count: 0, note: null },
+    ]);
+
+    const streaks = calculateHabitWinningStreaks('lc-1', expanded, '2026-05-06');
+    expect(streaks.longestStreak).toBe(2);
+    expect(streaks.currentStreak).toBe(2);
+    expect(streaks.totalSuccessDays).toBe(4);
+
+    const smallStreaks = calculateHabitWinningStreaks('sc-1', expanded, '2026-05-06');
+    expect(smallStreaks.longestStreak).toBe(2);
+    expect(smallStreaks.currentStreak).toBe(2);
+    expect(smallStreaks.totalSuccessDays).toBe(4);
+
+    const summary = calculateHabitCounterSummary('lc-1', 2026, expanded, '2026-05-06');
+    expect(summary.trackedDays).toBe(5);
+    expect(summary.zeroDays).toBe(4);
+    expect(summary.failDays).toBe(1);
+    expect(summary.totalCount).toBe(250);
+
+    const yearStats = calculateYearDayStats(2026, '2026-05-06', expanded, new Set(['lc-1', 'sc-1']));
+    expect(yearStats.allCompletedDays).toBe(4);
+
+    const largeHabitStats = calculateHabitStats(
+      [{ date: '2026-05-04', status: 'missed', count: 250, note: null }],
+      '2026-05-06',
+      createdAt,
+      30,
+      { habitType: 'large_counter', archivedAt: null },
+    );
+    expect(largeHabitStats.stats.currentStreak).toBe(2);
+    expect(largeHabitStats.stats.longestStreak).toBe(2);
+    expect(largeHabitStats.stats.completedDays30).toBe(4);
+    expect(largeHabitStats.stats.missedDays30).toBe(1);
+    expect(largeHabitStats.stats.successRate30Days).toBe(80);
+
+    const smallHabitStats = calculateHabitStats(
+      [{ date: '2026-05-04', status: 'missed', count: 2, note: 'Schokolade' }],
+      '2026-05-06',
+      createdAt,
+      30,
+      { habitType: 'small_counter', archivedAt: null },
+    );
+    expect(smallHabitStats.stats.currentStreak).toBe(2);
+    expect(smallHabitStats.stats.longestStreak).toBe(2);
+    expect(smallHabitStats.stats.completedDays30).toBe(4);
+    expect(smallHabitStats.stats.missedDays30).toBe(1);
+    expect(smallHabitStats.stats.successRate30Days).toBe(80);
   });
 });

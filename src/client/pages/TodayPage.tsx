@@ -143,13 +143,30 @@ export function TodayPage() {
     deleteEntry.mutate({ habitId, date });
   }
 
-  function handleSetCounter(habitId: string, date: string, count: number) {
+  function handleSetCounter(habitId: string, date: string, count: number, note?: string | null) {
     upsertEntry.mutate({
       habitId,
       date,
       status: count === 0 ? 'success' : 'missed',
       count,
+      ...(note !== undefined ? { note } : {}),
       feedback: 'counter',
+    });
+  }
+
+  function handleSaveCounterNote(
+    habitId: string,
+    date: string,
+    count: number,
+    note: string | null,
+  ) {
+    upsertEntry.mutate({
+      habitId,
+      date,
+      status: count === 0 ? 'success' : 'missed',
+      count,
+      note,
+      feedback: 'note',
     });
   }
 
@@ -259,12 +276,12 @@ export function TodayPage() {
             {hasSmallCounterHabit ? (
               <span className="inline-flex items-center gap-1">
                 <X className="h-3 w-3 text-rose-500" aria-hidden="true" /> +1 Zähler ·{' '}
-                <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" /> −1 / 0
+                <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" /> −1 (0 = automatisch Erfolg)
               </span>
             ) : null}
             {hasLargeCounterHabit ? (
               <span className="inline-flex items-center gap-1">
-                Zahlenfeld: 0 = Erfolg · &gt; 0 = Fail
+                Zahlenfeld: 0 = automatisch Erfolg · &gt; 0 = Fail
               </span>
             ) : null}
             <span className="inline-flex items-center gap-1.5">
@@ -323,6 +340,7 @@ export function TodayPage() {
               onSetStatus={handleSetStatus}
               onSaveNote={handleSaveNote}
               onSetCounter={handleSetCounter}
+              onSaveCounterNote={handleSaveCounterNote}
               onResetEntry={handleResetEntry}
             />
           ))}

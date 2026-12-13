@@ -36,13 +36,13 @@ export const HABIT_TYPE_META: Record<
   small_counter: {
     label: 'Kleiner Zähler',
     shortLabel: 'Zähler (klein)',
-    description: 'Kleine Werte (1, 2, 3 …) per Klick auf × / ✓, ohne Super-Fail',
+    description: 'Kleine Werte (1, 2, 3 …) per Klick auf × / ✓ · 0 = automatisch Erfolg, mit Kommentar',
     icon: Hash,
   },
   large_counter: {
     label: 'Großer Zähler',
     shortLabel: 'Zähler (groß)',
-    description: 'Zahlenfeld (z. B. 200, 350) · 0 = Erfolg, > 0 = Fail',
+    description: 'Zahlenfeld (z. B. 200, 350) · 0 = automatisch Erfolg, > 0 = Fail, mit Kommentar',
     icon: Gauge,
   },
 };

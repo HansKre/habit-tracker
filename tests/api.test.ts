@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { eq } from 'drizzle-orm';
 import { hc } from 'hono/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getPlatformProxy, type PlatformProxy } from 'wrangler';
 import { createDb } from '@server/db';
-import { sessions, users } from '@server/db/schema';
+import { habits, sessions, users } from '@server/db/schema';
 import { createApp, type AppType } from '@server/index';
 import { generateRandomToken, sha256Hex } from '@server/lib/crypto';
 import { SESSION_COOKIE_NAME, SESSION_TTL_MS } from '@server/middleware/auth';
@@ -811,5 +812,331 @@ describe('API integration, auth, CSRF, and user isolation', () => {
       env,
     );
     expect(delEntryRes.status).toBe(200);
+  });
+
+  it('treats large_counter habits as implicitly fulfilled (0 = success) on /today and /:id/entries until overridden by > 0', async () => {
+    const csrfHeaders = {
+      Origin: TEST_ORIGIN,
+      'X-Requested-With': 'fetch',
+      'Content-Type': 'application/json',
+    };
+
+    const cookie = await seedUserSession(
+      'sub-implicit-lc',
+      'implicit-lc@example.com',
+      'Implicit LC User',
+    );
+
+    const createRes = await app.request(
+      '/api/habits',
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({
+          name: 'Zucker-Kalorien',
+          icon: 'heart',
+          color: 'emerald',
+          habitType: 'large_counter',
+        }),
+      },
+      env,
+    );
+    expect(createRes.status).toBe(201);
+    const { habit } = (await createRes.json()) as { habit: { id: string } };
+
+    // Set createdAt to 2026-06-01T10:00:00Z so 2026-06-01..2026-06-04 (4 days) are active
+    const db = createDb(env.DB);
+    const createdAtMs = Date.UTC(2026, 5, 1, 10, 0, 0);
+    await db.update(habits).set({ createdAt: createdAtMs }).where(eq(habits.id, habit.id));
+
+    // Without posting any entry, /today should treat 2026-06-04 as success (count 0) with streak 4
+    const todayRes = await app.request(
+      '/api/habits/today?date=2026-06-04',
+      { headers: { Cookie: cookie } },
+      env,
+    );
+    expect(todayRes.status).toBe(200);
+    const todayBody = (await todayRes.json()) as {
+      habits: Array<{
+        id: string;
+        currentStreak: number;
+        todayEntry: { status: string; count: number | null } | null;
+      }>;
+    };
+    const lcToday = todayBody.habits.find((h) => h.id === habit.id);
+    expect(lcToday?.todayEntry?.status).toBe('success');
+    expect(lcToday?.todayEntry?.count).toBe(0);
+    expect(lcToday?.currentStreak).toBe(4);
+
+    // /:id/entries should also treat 2026-06-01..2026-06-04 as success (count 0)
+    const entriesRes = await app.request(
+      `/api/habits/${habit.id}/entries?date=2026-06-04&days=7`,
+      { headers: { Cookie: cookie } },
+      env,
+    );
+    expect(entriesRes.status).toBe(200);
+    const entriesBody = (await entriesRes.json()) as {
+      days: Array<{ date: string; status: string; count: number | null }>;
+      stats: {
+        currentStreak: number;
+        longestStreak: number;
+        completedDays30: number;
+        successRate30Days: number;
+      };
+    };
+    expect(entriesBody.stats.currentStreak).toBe(4);
+    expect(entriesBody.stats.longestStreak).toBe(4);
+    expect(entriesBody.stats.completedDays30).toBe(4);
+    expect(entriesBody.stats.successRate30Days).toBe(100);
+    expect(entriesBody.days.find((d) => d.date === '2026-06-04')?.status).toBe('success');
+    expect(entriesBody.days.find((d) => d.date === '2026-06-04')?.count).toBe(0);
+    expect(entriesBody.days.find((d) => d.date === '2026-05-31')?.status).toBe('open');
+
+    // Posting 350 on 2026-06-04 overrides to missed and breaks currentStreak to 0
+    const failRes = await app.request(
+      `/api/habits/${habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({ date: '2026-06-04', status: 'missed', count: 350 }),
+      },
+      env,
+    );
+    expect(failRes.status).toBe(200);
+
+    const todayAfterFailRes = await app.request(
+      '/api/habits/today?date=2026-06-04',
+      { headers: { Cookie: cookie } },
+      env,
+    );
+    const todayAfterFail = (await todayAfterFailRes.json()) as typeof todayBody;
+    const lcAfterFail = todayAfterFail.habits.find((h) => h.id === habit.id);
+    expect(lcAfterFail?.todayEntry?.status).toBe('missed');
+    expect(lcAfterFail?.todayEntry?.count).toBe(350);
+    expect(lcAfterFail?.currentStreak).toBe(0);
+
+    // Deleting the fail entry restores implicit 0 success and streak 4
+    const deleteFailRes = await app.request(
+      `/api/habits/${habit.id}/entries?date=2026-06-04`,
+      {
+        method: 'DELETE',
+        headers: { ...csrfHeaders, Cookie: cookie },
+      },
+      env,
+    );
+    expect(deleteFailRes.status).toBe(200);
+
+    const todayRestoredRes = await app.request(
+      '/api/habits/today?date=2026-06-04',
+      { headers: { Cookie: cookie } },
+      env,
+    );
+    const todayRestored = (await todayRestoredRes.json()) as typeof todayBody;
+    const lcRestored = todayRestored.habits.find((h) => h.id === habit.id);
+    expect(lcRestored?.todayEntry?.status).toBe('success');
+    expect(lcRestored?.todayEntry?.count).toBe(0);
+    expect(lcRestored?.currentStreak).toBe(4);
+
+    // Adding a comment on an untouched implicit-0 large_counter day saves status=success, count=0, note
+    const lcNoteRes = await app.request(
+      `/api/habits/${habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({
+          date: '2026-06-03',
+          status: 'success',
+          count: 0,
+          note: 'Kein extra Zucker heute',
+        }),
+      },
+      env,
+    );
+    expect(lcNoteRes.status).toBe(200);
+    const lcNoteBody = (await lcNoteRes.json()) as {
+      entry: { status: string; count: number | null; note: string | null };
+    };
+    expect(lcNoteBody.entry).toMatchObject({
+      status: 'success',
+      count: 0,
+      note: 'Kein extra Zucker heute',
+    });
+
+    // Updating count without note preserves the saved comment
+    const lcUpdateCountRes = await app.request(
+      `/api/habits/${habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({
+          date: '2026-06-03',
+          status: 'missed',
+          count: 200,
+        }),
+      },
+      env,
+    );
+    expect(lcUpdateCountRes.status).toBe(200);
+    const lcUpdateCountBody = (await lcUpdateCountRes.json()) as {
+      entry: { status: string; count: number | null; note: string | null };
+    };
+    expect(lcUpdateCountBody.entry).toMatchObject({
+      status: 'missed',
+      count: 200,
+      note: 'Kein extra Zucker heute',
+    });
+  });
+
+  it('treats small_counter habits as implicitly fulfilled (0 = success) and supports comments', async () => {
+    const csrfHeaders = {
+      Origin: TEST_ORIGIN,
+      'X-Requested-With': 'fetch',
+      'Content-Type': 'application/json',
+    };
+
+    const cookie = await seedUserSession(
+      'sub-implicit-sc',
+      'implicit-sc@example.com',
+      'Implicit SC User',
+    );
+
+    const createRes = await app.request(
+      '/api/habits',
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({
+          name: 'Süßes',
+          icon: 'flame',
+          color: 'rose',
+          habitType: 'small_counter',
+        }),
+      },
+      env,
+    );
+    expect(createRes.status).toBe(201);
+    const { habit } = (await createRes.json()) as { habit: { id: string } };
+
+    const db = createDb(env.DB);
+    const createdAtMs = Date.UTC(2026, 6, 1, 10, 0, 0); // 2026-07-01..2026-07-03 (3 days)
+    await db.update(habits).set({ createdAt: createdAtMs }).where(eq(habits.id, habit.id));
+
+    // Untouched small_counter returns implicit success (count 0) and streak 3 on /today
+    const todayRes = await app.request(
+      '/api/habits/today?date=2026-07-03',
+      { headers: { Cookie: cookie } },
+      env,
+    );
+    expect(todayRes.status).toBe(200);
+    const todayBody = (await todayRes.json()) as {
+      habits: Array<{
+        id: string;
+        currentStreak: number;
+        todayEntry: { status: string; count: number | null; note: string | null } | null;
+      }>;
+    };
+    const scToday = todayBody.habits.find((h) => h.id === habit.id);
+    expect(scToday?.todayEntry?.status).toBe('success');
+    expect(scToday?.todayEntry?.count).toBe(0);
+    expect(scToday?.currentStreak).toBe(3);
+
+    // /:id/entries reflects implicit 0 days in days & stats
+    const entriesRes = await app.request(
+      `/api/habits/${habit.id}/entries?date=2026-07-03&days=7`,
+      { headers: { Cookie: cookie } },
+      env,
+    );
+    expect(entriesRes.status).toBe(200);
+    const entriesBody = (await entriesRes.json()) as {
+      days: Array<{ date: string; status: string; count: number | null }>;
+      stats: { currentStreak: number; longestStreak: number; completedDays30: number };
+    };
+    expect(entriesBody.stats.currentStreak).toBe(3);
+    expect(entriesBody.stats.completedDays30).toBe(3);
+    expect(entriesBody.days.find((d) => d.date === '2026-07-02')?.status).toBe('success');
+    expect(entriesBody.days.find((d) => d.date === '2026-07-02')?.count).toBe(0);
+
+    // Save comment on implicit-0 day, then increment counter -> preserves comment, then clear comment
+    const noteRes = await app.request(
+      `/api/habits/${habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({
+          date: '2026-07-03',
+          status: 'success',
+          count: 0,
+          note: 'Stark geblieben',
+        }),
+      },
+      env,
+    );
+    expect(noteRes.status).toBe(200);
+
+    const failRes = await app.request(
+      `/api/habits/${habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({
+          date: '2026-07-03',
+          status: 'missed',
+          count: 2,
+        }),
+      },
+      env,
+    );
+    expect(failRes.status).toBe(200);
+    const failBody = (await failRes.json()) as {
+      entry: { status: string; count: number | null; note: string | null };
+    };
+    expect(failBody.entry).toMatchObject({
+      status: 'missed',
+      count: 2,
+      note: 'Stark geblieben',
+    });
+
+    const clearNoteRes = await app.request(
+      `/api/habits/${habit.id}/entries`,
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: cookie },
+        body: JSON.stringify({
+          date: '2026-07-03',
+          status: 'missed',
+          count: 2,
+          note: '',
+        }),
+      },
+      env,
+    );
+    expect(clearNoteRes.status).toBe(200);
+    const clearNoteBody = (await clearNoteRes.json()) as {
+      entry: { note: string | null; count: number | null };
+    };
+    expect(clearNoteBody.entry.note).toBeNull();
+    expect(clearNoteBody.entry.count).toBe(2);
+
+    // Deleting the fail entry restores implicit 0 success and streak 3
+    const delRes = await app.request(
+      `/api/habits/${habit.id}/entries?date=2026-07-03`,
+      {
+        method: 'DELETE',
+        headers: { ...csrfHeaders, Cookie: cookie },
+      },
+      env,
+    );
+    expect(delRes.status).toBe(200);
+
+    const todayRestoredRes = await app.request(
+      '/api/habits/today?date=2026-07-03',
+      { headers: { Cookie: cookie } },
+      env,
+    );
+    const todayRestored = (await todayRestoredRes.json()) as typeof todayBody;
+    const scRestored = todayRestored.habits.find((h) => h.id === habit.id);
+    expect(scRestored?.todayEntry?.status).toBe('success');
+    expect(scRestored?.todayEntry?.count).toBe(0);
+    expect(scRestored?.currentStreak).toBe(3);
   });
 });

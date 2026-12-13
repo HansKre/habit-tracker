@@ -27,10 +27,14 @@ import {
   type TrackedDateSummaryDto,
 } from '@shared/schemas';
 import {
+  buildDateRange,
   buildDescendingDatePage,
   calculateCurrentStreak,
   calculateHabitStats,
+  formatUtcMsToDateKey,
   getUtcDateKey,
+  isCounterHabitType,
+  isImplicitCounterSuccessDate,
   shiftDateKey,
 } from '@shared/stats';
 import { habitEntries, habits, type HabitEntryRow, type HabitRow } from '../db/schema';
@@ -153,6 +157,7 @@ export const habitRoutes = new Hono<AppEnv>()
     }
 
     const result: HabitTodayDto[] = activeHabits.map((habit) => {
+      const habitDto = toHabitDto(habit);
       const list = entriesByHabit.get(habit.id) ?? [];
       const statusByDate = new Map<string, EntryStatus>();
       let todayRow: HabitEntryRow | undefined;
@@ -164,9 +169,35 @@ export const habitRoutes = new Hono<AppEnv>()
         }
       }
 
+      if (isCounterHabitType(habitDto.habitType)) {
+        const rawStart = formatUtcMsToDateKey(habit.createdAt);
+        const startDate = rawStart < MIN_TRACKING_DATE ? MIN_TRACKING_DATE : rawStart;
+        const rangeStart = startDate > lookbackDate ? startDate : lookbackDate;
+        for (const d of buildDateRange(rangeStart, referenceDate)) {
+          if (!statusByDate.has(d)) {
+            statusByDate.set(d, 'success');
+          }
+        }
+      }
+
+      const todayEntry: HabitEntryDto | null = todayRow
+        ? toEntryDto(todayRow)
+        : isImplicitCounterSuccessDate(habitDto, referenceDate, referenceDate)
+          ? {
+              id: `implicit-${habit.id}-${referenceDate}`,
+              habitId: habit.id,
+              date: referenceDate,
+              status: 'success',
+              count: 0,
+              note: null,
+              createdAt: habit.createdAt,
+              updatedAt: habit.updatedAt,
+            }
+          : null;
+
       return {
-        ...toHabitDto(habit),
-        todayEntry: todayRow ? toEntryDto(todayRow) : null,
+        ...habitDto,
+        todayEntry,
         currentStreak: calculateCurrentStreak(statusByDate, referenceDate),
       };
     });
@@ -461,7 +492,10 @@ export const habitRoutes = new Hono<AppEnv>()
       .limit(365);
 
     const entryDtos = entryRows.map(toEntryDto);
-    const history = calculateHabitStats(entryDtos, referenceDate, habit.createdAt, days);
+    const history = calculateHabitStats(entryDtos, referenceDate, habit.createdAt, days, {
+      habitType: toHabitType(habit.habitType),
+      archivedAt: habit.archivedAt,
+    });
 
     return c.json(
       {
