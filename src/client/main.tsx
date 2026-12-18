@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { Toaster } from '@/components/ui/sonner';
+import { PwaProvider } from '@/lib/pwa';
 import { queryClient } from '@/lib/queries';
 import { ThemeProvider } from '@/lib/theme';
 import { router } from '@/router';
@@ -17,8 +18,10 @@ createRoot(rootEl).render(
   <StrictMode>
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-        <Toaster />
+        <PwaProvider>
+          <RouterProvider router={router} />
+          <Toaster />
+        </PwaProvider>
       </QueryClientProvider>
     </ThemeProvider>
   </StrictMode>,

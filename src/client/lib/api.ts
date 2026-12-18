@@ -1,4 +1,5 @@
 import { hc } from 'hono/client';
+import { OFFLINE_MUTATION_ERROR_MESSAGE } from '@shared/pwa';
 import type { AppType } from '@server/index';
 
 export class ApiError extends Error {
@@ -8,6 +9,12 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+  }
+}
+
+export function assertOnlineForMutation(): void {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new ApiError(OFFLINE_MUTATION_ERROR_MESSAGE, 0);
   }
 }
 

@@ -3,6 +3,7 @@ import { Link, useRouterState } from '@tanstack/react-router';
 import { BarChart3, CalendarCheck2, CheckSquare, Moon, Settings, Sun } from 'lucide-react';
 import type { UserDto } from '@shared/schemas';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { OfflineBanner } from '@/components/OfflineBanner';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
@@ -30,8 +31,8 @@ export function AppShell({ user, children }: AppShellProps) {
     .join('');
 
   return (
-    <div className="min-h-screen bg-background pb-20 sm:pb-8">
-      <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur-md">
+    <div className="min-h-screen bg-background pb-[calc(5rem+env(safe-area-inset-bottom))] sm:pb-8">
+      <header className="sticky top-0 z-40 border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-6">
             <Link to="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
@@ -93,11 +94,13 @@ export function AppShell({ user, children }: AppShellProps) {
         </div>
       </header>
 
+      <OfflineBanner />
+
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">{children}</main>
 
       <nav
         aria-label="Mobile Navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur-md sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
       >
         <div className="grid grid-cols-3">
           {NAV_ITEMS.map((item) => {

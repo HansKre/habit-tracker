@@ -22,18 +22,32 @@ import {
 } from '@shared/schemas';
 import { formatLocalDateKey } from '@shared/stats';
 import { formatGermanNumber } from './habit-meta';
-import { apiClient, ApiError, parseApiResponse } from './api';
+import { apiClient, ApiError, assertOnlineForMutation, parseApiResponse } from './api';
+import { clearPwaUserCaches } from './pwa';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      networkMode: 'always',
       retry: (failureCount, error) => {
-        if (error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404)) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          return false;
+        }
+        if (
+          error instanceof ApiError &&
+          (error.status === 401 ||
+            error.status === 403 ||
+            error.status === 404 ||
+            error.status === 503)
+        ) {
           return false;
         }
         return failureCount < 1;
       },
       staleTime: 30_000,
+    },
+    mutations: {
+      networkMode: 'always',
     },
   },
 });
@@ -149,6 +163,7 @@ export function useCreateHabit() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (input: CreateHabitInput) => {
+      assertOnlineForMutation();
       const res = await apiClient.api.habits.$post({
         json: input,
       });
@@ -168,6 +183,7 @@ export function useUpdateHabit() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, data }: { id: string; data: UpdateHabitInput }) => {
+      assertOnlineForMutation();
       const res = await apiClient.api.habits[':id'].$patch({
         param: { id },
         json: data,
@@ -194,6 +210,7 @@ export function useDeleteHabit() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, permanent = false }: { id: string; permanent?: boolean }) => {
+      assertOnlineForMutation();
       const res = await apiClient.api.habits[':id'].$delete({
         param: { id },
         query: permanent ? { permanent: 'true' } : {},
@@ -228,6 +245,7 @@ export function useUpsertHabitEntry() {
       note?: string | null;
       feedback?: 'status' | 'note' | 'counter';
     }) => {
+      assertOnlineForMutation();
       const jsonBody: {
         date: string;
         status: EntryStatus;
@@ -348,6 +366,7 @@ export function useDeleteHabitEntry() {
   return useMutation({
     mutationKey: ['habit-entry'],
     mutationFn: async ({ habitId, date }: { habitId: string; date: string }) => {
+      assertOnlineForMutation();
       const res = await apiClient.api.habits[':id'].entries.$delete({
         param: { id: habitId },
         query: { date },
@@ -418,11 +437,13 @@ export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async () => {
+      assertOnlineForMutation();
       const res = await apiClient.api.auth.logout.$post();
       return parseApiResponse<{ ok: boolean }>(res);
     },
     onSuccess: async () => {
       qc.clear();
+      await clearPwaUserCaches();
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : 'Abmeldung fehlgeschlagen.');

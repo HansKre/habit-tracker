@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-router';
 import { isValidDateKey } from '@shared/schemas';
 import { AppShell } from '@/components/AppShell';
+import { Button } from '@/components/ui/button';
 import { useCurrentUser } from '@/lib/queries';
 
 const LoginPage = lazyRouteComponent(() => import('@/pages/LoginPage'), 'LoginPage');
@@ -42,10 +43,28 @@ function ProtectedShell({
 }: {
   children: (user: NonNullable<ReturnType<typeof useCurrentUser>['data']>) => ReactNode;
 }) {
-  const { data: user, isLoading } = useCurrentUser();
+  const { data: user, isLoading, isError, error, refetch } = useCurrentUser();
 
   if (isLoading) {
     return <LoadingScreen />;
+  }
+
+  if (isError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-4">
+        <div className="w-full max-w-sm space-y-4 rounded-2xl border bg-card p-6 text-center shadow-sm">
+          <p className="text-base font-semibold">Keine Verbindung</p>
+          <p className="text-sm text-muted-foreground">
+            {error instanceof Error
+              ? error.message
+              : 'Habit Tracker konnte deine Sitzung gerade nicht laden.'}
+          </p>
+          <Button type="button" onClick={() => void refetch()}>
+            Erneut versuchen
+          </Button>
+        </div>
+      </div>
+    );
   }
 
   if (!user) {

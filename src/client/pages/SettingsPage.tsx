@@ -1,5 +1,19 @@
 import { useNavigate } from '@tanstack/react-router';
-import { ArchiveRestore, LogOut, Monitor, Moon, Sun, Trash2 } from 'lucide-react';
+import {
+  ArchiveRestore,
+  CheckCircle2,
+  Download,
+  LogOut,
+  Monitor,
+  Moon,
+  RefreshCw,
+  Share,
+  Smartphone,
+  Sun,
+  Trash2,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
 import type { UserDto } from '@shared/schemas';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -7,6 +21,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { HABIT_COLOR_META, HabitIconGlyph } from '@/lib/habit-meta';
+import { usePwa } from '@/lib/pwa';
 import { useDeleteHabit, useHabitsList, useLogout, useUpdateHabit } from '@/lib/queries';
 import { useTheme, type ThemeMode } from '@/lib/theme';
 import { cn } from '@/lib/utils';
@@ -14,6 +29,15 @@ import { cn } from '@/lib/utils';
 export function SettingsPage({ user }: { user: UserDto }) {
   const navigate = useNavigate();
   const { theme, setTheme } = useTheme();
+  const {
+    isOnline,
+    isInstalled,
+    canPromptInstall,
+    isIosSafari,
+    updateAvailable,
+    promptInstall,
+    applyUpdate,
+  } = usePwa();
   const logout = useLogout();
   const archivedQuery = useHabitsList(true);
   const updateHabit = useUpdateHabit();
@@ -96,6 +120,87 @@ export function SettingsPage({ user }: { user: UserDto }) {
               </TabsTrigger>
             </TabsList>
           </Tabs>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>App & Installation</CardTitle>
+          <CardDescription>
+            Nutze Habit Tracker als installierte App mit schnellem Start und Offline-Lesemodus.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {updateAvailable ? (
+            <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="text-sm">
+                <p className="font-medium text-foreground">Neue App-Version verfügbar</p>
+                <p className="text-xs text-muted-foreground">
+                  Aktualisiere jetzt, um die neueste Version zu laden.
+                </p>
+              </div>
+              <Button size="sm" onClick={applyUpdate} className="w-full sm:w-auto">
+                <RefreshCw className="h-4 w-4" />
+                Update jetzt installieren
+              </Button>
+            </div>
+          ) : null}
+
+          {isInstalled ? (
+            <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-sm font-medium text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Habit Tracker ist als App installiert.</span>
+            </div>
+          ) : canPromptInstall ? (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
+                <Smartphone className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>Installiere Habit Tracker direkt auf deinem Gerät.</span>
+              </div>
+              <Button
+                type="button"
+                onClick={() => void promptInstall()}
+                className="w-full sm:w-auto"
+              >
+                <Download className="h-4 w-4" />
+                App installieren
+              </Button>
+            </div>
+          ) : isIosSafari ? (
+            <div className="flex items-start gap-2.5 rounded-xl bg-muted/50 px-3.5 py-3 text-sm text-muted-foreground">
+              <Share className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+              <span>
+                Tippe in Safari auf <strong className="text-foreground">„Teilen“</strong> und
+                wähle <strong className="text-foreground">„Zum Home-Bildschirm“</strong>, um
+                Habit Tracker wie eine native App zu nutzen.
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-start gap-2.5 rounded-xl bg-muted/50 px-3.5 py-3 text-sm text-muted-foreground">
+              <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+              <span>
+                Du kannst Habit Tracker über das Browser-Menü („App installieren“ / „Zum
+                Startbildschirm hinzufügen“) installieren.
+              </span>
+            </div>
+          )}
+
+          <Separator />
+
+          <div className="flex items-start gap-2.5 text-xs text-muted-foreground">
+            {isOnline ? (
+              <Wifi className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
+            ) : (
+              <WifiOff className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+            )}
+            <span>
+              <strong className="font-medium text-foreground">
+                {isOnline ? 'Online' : 'Offline'}
+              </strong>{' '}
+              · Offline-Lesemodus aktiv: Zuletzt geladene Habits und Statistiken bleiben offline
+              verfügbar und werden beim Abmelden automatisch gelöscht.
+            </span>
+          </div>
         </CardContent>
       </Card>
 
