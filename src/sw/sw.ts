@@ -11,12 +11,31 @@ declare const __PRECACHE_URLS__: string[];
 
 const sw = self as unknown as ServiceWorkerGlobalScope;
 
+function toCleanResponse(response: Response): Response {
+  if (!response.redirected) {
+    return response;
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
 sw.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(__STATIC_CACHE_NAME__).then((cache) => {
-      const requests = __PRECACHE_URLS__.map((url) => new Request(url, { cache: 'reload' }));
-      return cache.addAll(requests);
-    }),
+    (async () => {
+      const cache = await caches.open(__STATIC_CACHE_NAME__);
+      await Promise.all(
+        __PRECACHE_URLS__.map(async (url) => {
+          const response = await fetch(new Request(url, { cache: 'reload' }));
+          if (!response.ok) {
+            throw new Error(`Precache failed for ${url}: ${response.status}`);
+          }
+          await cache.put(url, toCleanResponse(response));
+        }),
+      );
+    })(),
   );
 });
 
@@ -54,7 +73,7 @@ async function handleNavigationRequest(request: Request): Promise<Response> {
     const staticCache = await caches.open(__STATIC_CACHE_NAME__);
     const cachedShell = await staticCache.match('/index.html');
     if (cachedShell) {
-      return cachedShell;
+      return toCleanResponse(cachedShell);
     }
     return new Response('Offline', {
       status: 503,
