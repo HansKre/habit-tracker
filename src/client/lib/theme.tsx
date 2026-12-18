@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { THEME_COLOR_DARK, THEME_COLOR_LIGHT } from '@shared/pwa';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -47,6 +48,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', resolvedTheme === 'dark');
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', resolvedTheme === 'dark' ? THEME_COLOR_DARK : THEME_COLOR_LIGHT);
+    }
   }, [resolvedTheme]);
 
   const setTheme = (next: ThemeMode) => {
