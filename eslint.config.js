@@ -30,6 +30,14 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/sw/**/*.ts'],
+    languageOptions: {
+      globals: {
+        ...globals.serviceworker,
+      },
+    },
+  },
+  {
     files: ['src/client/lib/**/*.{ts,tsx}', 'src/client/router.tsx'],
     rules: {
       'react-refresh/only-export-components': 'off',

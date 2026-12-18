@@ -9,7 +9,7 @@
     "dev:api": "wrangler dev --port 8787",
     "dev:web": "vite --port 5173",
     "build": "pnpm typecheck && vite build",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p tsconfig.sw.json",
     "lint": "eslint .",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
