@@ -190,7 +190,7 @@ export function TodayPage() {
             max={todayKey}
             value={startDate}
             onChange={(e) => handleJumpDate(e.target.value)}
-            className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-9 rounded-lg border border-input bg-background px-2.5 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
           />
 
           {startDate < todayKey ? (

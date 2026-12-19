@@ -47,7 +47,9 @@ function detectIosSafari(): boolean {
     return false;
   }
   const ua = window.navigator.userAgent;
-  const isIos = /iPad|iPhone|iPod/.test(ua);
+  const isIos =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (/Macintosh/.test(ua) && window.navigator.maxTouchPoints > 1);
   const isSafari = /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
   return isIos && isSafari;
 }

@@ -174,7 +174,7 @@ function TileNoteSection({
             ? 'Kommentar eingeben… (Enter zum Speichern)'
             : 'Kommentar eingeben, dann Status wählen…'
         }
-        className="w-full rounded-md border border-input bg-background px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground/75 focus:outline-none focus:ring-1 focus:ring-ring"
+        className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-base text-foreground placeholder:text-muted-foreground/75 focus:outline-none focus:ring-1 focus:ring-ring sm:px-2 sm:py-1 sm:text-xs"
       />
       {!canCommitImmediately && pendingHint ? (
         <p className="mt-1 text-[11px] text-muted-foreground">{pendingHint}</p>
@@ -809,7 +809,7 @@ function LargeCounterHabitTile({
                   : `${formatGermanNumber(effectiveCount ?? 0)} (${effectiveStatus === 'success' ? 'Erfolg' : 'Fail'})`
             }
             className={cn(
-              'h-7 w-24 rounded-lg border px-2 text-right text-xs font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'h-8 w-24 rounded-lg border px-2 text-right text-base font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-7 sm:text-xs',
               effectiveStatus === 'success'
                 ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                 : effectiveStatus === 'missed'
