@@ -22,5 +22,12 @@
       "@server/*": ["./src/server/*"]
     }
   },
-  "include": ["src/client", "src/shared", "tests", "vite.config.ts", "vitest.config.ts", "tailwind.config.ts"]
+  "include": [
+    "src/client",
+    "src/shared",
+    "tests",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "tailwind.config.ts"
+  ]
 }

@@ -5,6 +5,7 @@ Eine schlanke, produktionsreife Full-Stack-Web-App zum Aufbau und Verfolgen täg
 ## Projektüberblick
 
 **Habit Tracker** ermöglicht angemeldeten Nutzern:
+
 - Tägliche Habits anzulegen, zu bearbeiten, zu archivieren und wiederherzustellen.
 - Den Tagesstatus pro Habit mit optimistischen UI-Updates als **Erfolgreich** oder **Nicht erfolgreich** zu markieren.
 - Die letzten **30 Tage** als kompakte Verlaufsansicht inklusive **aktueller Streak**, **längster Streak** und **30-Tage-Erfolgsquote** einzusehen.
@@ -82,7 +83,7 @@ Die App läuft lokal unter **`http://localhost:5173`**.
 
 ## Google OAuth Setup
 
-1. Öffne die [Google Cloud Console – Credentials](https://console.cloud.google.com/apis/credentials) (ggf. zuerst unter *OAuth consent screen* den App-Namen, Support-E-Mail und Testnutzer bzw. Veröffentlichung konfigurieren).
+1. Öffne die [Google Cloud Console – Credentials](https://console.cloud.google.com/apis/credentials) (ggf. zuerst unter _OAuth consent screen_ den App-Namen, Support-E-Mail und Testnutzer bzw. Veröffentlichung konfigurieren).
 2. Wähle **Create Credentials → OAuth client ID → Web application**.
 3. Trage unter **Authorized redirect URIs** ein:
    - Lokal: `http://localhost:5173/api/auth/google/callback`
@@ -127,7 +128,7 @@ npx wrangler secret put GOOGLE_CLIENT_SECRET
 npx wrangler secret put SESSION_SECRET
 ```
 
-*(Optional, falls eine feste benutzerdefinierte Domain genutzt wird: `npx wrangler secret put APP_URL`)*
+_(Optional, falls eine feste benutzerdefinierte Domain genutzt wird: `npx wrangler secret put APP_URL`)_
 
 2. Build & Deployment ausführen:
 
@@ -141,17 +142,17 @@ pnpm deploy
 
 ## Skripte
 
-| Befehl | Beschreibung |
-| --- | --- |
-| `pnpm dev` | Startet Vite (`5173`) und `wrangler dev` (`8787`) parallel |
-| `pnpm build` | Führt Typecheck und Vite-Produktionsbuild (`dist/client`) aus |
-| `pnpm typecheck` | TypeScript strict check für Client, Shared und Server |
-| `pnpm lint` | ESLint-Prüfung über alle TypeScript/TSX-Dateien |
-| `pnpm test` | Führt Unit- und D1-API-Tests via Vitest aus |
-| `pnpm db:generate` | Erzeugt neue Drizzle-Migrationen in `drizzle/` |
-| `pnpm db:migrate:local` | Wendet Migrationen auf die lokale D1-Datenbank an |
-| `pnpm db:migrate:remote` | Wendet Migrationen auf die Produktions-D1-Datenbank an |
-| `pnpm deploy` | Baut Frontend und deployt Worker + Static Assets |
+| Befehl                   | Beschreibung                                                  |
+| ------------------------ | ------------------------------------------------------------- |
+| `pnpm dev`               | Startet Vite (`5173`) und `wrangler dev` (`8787`) parallel    |
+| `pnpm build`             | Führt Typecheck und Vite-Produktionsbuild (`dist/client`) aus |
+| `pnpm typecheck`         | TypeScript strict check für Client, Shared und Server         |
+| `pnpm lint`              | ESLint-Prüfung über alle TypeScript/TSX-Dateien               |
+| `pnpm test`              | Führt Unit- und D1-API-Tests via Vitest aus                   |
+| `pnpm db:generate`       | Erzeugt neue Drizzle-Migrationen in `drizzle/`                |
+| `pnpm db:migrate:local`  | Wendet Migrationen auf die lokale D1-Datenbank an             |
+| `pnpm db:migrate:remote` | Wendet Migrationen auf die Produktions-D1-Datenbank an        |
+| `pnpm deploy`            | Baut Frontend und deployt Worker + Static Assets              |
 
 ---
 

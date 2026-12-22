@@ -12,12 +12,18 @@ export const THEME_COLOR_DARK = '#080e17';
 
 export type SwMessage = { type: 'SKIP_WAITING' } | { type: 'CLEAR_USER_CACHE' };
 
+const SW_MESSAGE_TYPES: ReadonlyArray<SwMessage['type']> = ['SKIP_WAITING', 'CLEAR_USER_CACHE'];
+
+export function isSwMessage(value: unknown): value is SwMessage {
+  if (typeof value !== 'object' || value === null || !('type' in value)) {
+    return false;
+  }
+  const { type } = value;
+  return SW_MESSAGE_TYPES.some((known) => known === type);
+}
+
 export type RequestCacheStrategy =
-  | 'bypass'
-  | 'navigation'
-  | 'static-immutable'
-  | 'static-revalidate'
-  | 'api-read';
+  'bypass' | 'navigation' | 'static-immutable' | 'static-revalidate' | 'api-read';
 
 export function classifyRequest(
   url: URL,

@@ -1,22 +1,8 @@
-import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-
-type SectionProps = {
-  title: string;
-  children: ReactNode;
-};
-
-function PrivacySection({ title, children }: SectionProps) {
-  return (
-    <section className="space-y-2" data-testid="privacy-section">
-      <h2 className="text-base font-semibold">{title}</h2>
-      <div className="space-y-2 text-sm leading-relaxed text-muted-foreground">{children}</div>
-    </section>
-  );
-}
+import { PrivacySection } from '@/components/privacy/PrivacySection';
 
 export function PrivacyPage() {
   return (
@@ -70,8 +56,8 @@ export function PrivacyPage() {
             <PrivacySection title="Hosting">
               <p>
                 Die App läuft auf Cloudflare Workers; die Daten liegen in einer Cloudflare-D1-
-                Datenbank. Cloudflare verarbeitet dabei technisch notwendige Verbindungsdaten
-                (z. B. IP-Adresse).
+                Datenbank. Cloudflare verarbeitet dabei technisch notwendige Verbindungsdaten (z. B.
+                IP-Adresse).
               </p>
             </PrivacySection>
 

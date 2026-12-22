@@ -1,12 +1,7 @@
-import {
-  deleteEntryQuerySchema,
-  MIN_TRACKING_DATE,
-  upsertEntrySchema,
-} from '@shared/schemas';
+import { deleteEntryQuerySchema, MIN_TRACKING_DATE, upsertEntrySchema } from '@shared/schemas';
 import { getUtcDateKey, shiftDateKey } from '@shared/stats';
 
-export const ENTRY_DATE_OUT_OF_RANGE_MESSAGE =
-  'Das Datum liegt außerhalb des erlaubten Zeitraums.';
+export const ENTRY_DATE_OUT_OF_RANGE_MESSAGE = 'Das Datum liegt außerhalb des erlaubten Zeitraums.';
 
 /** Allowed: MIN_TRACKING_DATE ≤ date ≤ UTC today + 1 (covers clients ahead of UTC). */
 export function isEntryDateInRange(dateKey: string, now: Date = new Date()): boolean {

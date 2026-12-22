@@ -118,7 +118,8 @@ export function useHabitsList(archived = false) {
 function calendarQueryOptions(year: number) {
   return queryOptions({
     queryKey: queryKeys.calendar(year),
-    queryFn: async () => readApi(apiClient.api.habits.calendar.$get({ query: { year: String(year) } })),
+    queryFn: async () =>
+      readApi(apiClient.api.habits.calendar.$get({ query: { year: String(year) } })),
   });
 }
 

@@ -35,3 +35,42 @@ export function formatCompactDate(dateKey: string): string {
 export function pluralizeDays(count: number): string {
   return `${count} ${count === 1 ? 'Tag' : 'Tage'}`;
 }
+
+export const MONTH_NAMES = [
+  'Januar',
+  'Februar',
+  'März',
+  'April',
+  'Mai',
+  'Juni',
+  'Juli',
+  'August',
+  'September',
+  'Oktober',
+  'November',
+  'Dezember',
+] as const;
+
+export const SHORT_MONTH_NAMES = [
+  'Jan',
+  'Feb',
+  'Mär',
+  'Apr',
+  'Mai',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Dez',
+] as const;
+
+/** "05.01. – 07.01." or a single date when start === end. */
+export function formatDateRange(
+  startDate: string,
+  endDate: string,
+  format: (dateKey: string) => string,
+): string {
+  return startDate === endDate ? format(startDate) : `${format(startDate)} – ${format(endDate)}`;
+}

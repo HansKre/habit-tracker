@@ -54,9 +54,7 @@ export function isValidDateKey(value: string): boolean {
   }
   const utc = new Date(Date.UTC(year, month - 1, day));
   return (
-    utc.getUTCFullYear() === year &&
-    utc.getUTCMonth() === month - 1 &&
-    utc.getUTCDate() === day
+    utc.getUTCFullYear() === year && utc.getUTCMonth() === month - 1 && utc.getUTCDate() === day
   );
 }
 
@@ -155,7 +153,7 @@ export type UserDto = {
   email: string;
   name: string;
   avatarUrl: string | null;
-}
+};
 
 export type HabitDto = {
   id: string;
@@ -168,7 +166,7 @@ export type HabitDto = {
   archivedAt: number | null;
   createdAt: number;
   updatedAt: number;
-}
+};
 
 export type HabitEntryDto = {
   id: string;
@@ -179,28 +177,28 @@ export type HabitEntryDto = {
   note: string | null;
   createdAt: number;
   updatedAt: number;
-}
+};
 
 export type CalendarEntryDto = {
   habitId: string;
   status: EntryStatus;
   count: number | null;
   note: string | null;
-}
+};
 
 export type YearCalendarResponseDto = {
   year: number;
   habits: HabitDto[];
   entriesByDate: Record<string, CalendarEntryDto[]>;
-}
+};
 
 export type DayFeedItemDto = {
   date: string;
   entries: Record<string, HabitEntryDto>;
-}
+};
 
 export type DaysFeedResponseDto = {
   habits: HabitDto[];
   days: DayFeedItemDto[];
   nextCursor: string | null;
-}
+};

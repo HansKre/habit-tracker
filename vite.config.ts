@@ -20,11 +20,7 @@ async function collectPrecacheFiles(dir: string, baseDir: string): Promise<strin
     }
 
     const relPosix = '/' + path.relative(baseDir, fullPath).split(path.sep).join('/');
-    if (
-      relPosix === '/sw.js' ||
-      relPosix === '/_headers' ||
-      relPosix.endsWith('.map')
-    ) {
+    if (relPosix === '/sw.js' || relPosix === '/_headers' || relPosix.endsWith('.map')) {
       continue;
     }
 

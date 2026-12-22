@@ -3,13 +3,14 @@ import {
   classifyRequest,
   getObsoleteCacheNames,
   OFFLINE_NO_CACHE_ERROR_MESSAGE,
-  type SwMessage,
+  isSwMessage,
 } from '@shared/pwa';
 
 declare const __STATIC_CACHE_NAME__: string;
 declare const __PRECACHE_URLS__: string[];
 
-const sw = self as unknown as ServiceWorkerGlobalScope;
+declare const self: ServiceWorkerGlobalScope;
+const sw = self;
 
 /** Bumped on CLEAR_USER_CACHE so in-flight API reads cannot refill a cleared cache. */
 let userCacheGeneration = 0;
@@ -59,8 +60,8 @@ sw.addEventListener('activate', (event) => {
 });
 
 sw.addEventListener('message', (event) => {
-  const data = event.data as Partial<SwMessage> | undefined;
-  if (!data || typeof data.type !== 'string') {
+  const data: unknown = event.data;
+  if (!isSwMessage(data)) {
     return;
   }
 
@@ -104,10 +105,7 @@ async function handleImmutableStatic(request: Request): Promise<Response> {
   return response;
 }
 
-async function handleRevalidateStatic(
-  event: FetchEvent,
-  request: Request,
-): Promise<Response> {
+async function handleRevalidateStatic(event: FetchEvent, request: Request): Promise<Response> {
   const cache = await caches.open(__STATIC_CACHE_NAME__);
   const cached = await cache.match(request);
 
@@ -157,7 +155,12 @@ async function handleApiRead(request: Request): Promise<Response> {
 
 sw.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  const strategy = classifyRequest(url, sw.location.origin, event.request.method, event.request.mode);
+  const strategy = classifyRequest(
+    url,
+    sw.location.origin,
+    event.request.method,
+    event.request.mode,
+  );
 
   switch (strategy) {
     case 'bypass':

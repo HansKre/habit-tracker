@@ -1,44 +1,51 @@
-import { forwardRef, type HTMLAttributes } from 'react';
+import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
-export const Card = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
-  ({ className, ...props }, ref) => (
+export function Card({ className, ...props }: ComponentProps<'div'>) {
+  return (
     <div
-      ref={ref}
       className={cn(
         'rounded-xl border bg-card text-card-foreground shadow-sm transition-colors',
         className,
       )}
+      data-testid="ui-card"
       {...props}
     />
-  ),
-);
-Card.displayName = 'Card';
+  );
+}
 
-export const CardHeader = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
-  ({ className, ...props }, ref) => (
-    <div ref={ref} className={cn('flex flex-col space-y-1.5 p-5', className)} {...props} />
-  ),
-);
-CardHeader.displayName = 'CardHeader';
+export function CardHeader({ className, ...props }: ComponentProps<'div'>) {
+  return (
+    <div
+      className={cn('flex flex-col space-y-1.5 p-5', className)}
+      data-testid="ui-card-header"
+      {...props}
+    />
+  );
+}
 
-export const CardTitle = forwardRef<HTMLHeadingElement, HTMLAttributes<HTMLHeadingElement>>(
-  ({ className, ...props }, ref) => (
-    <h3 ref={ref} className={cn('text-lg font-semibold leading-tight tracking-tight', className)} {...props} />
-  ),
-);
-CardTitle.displayName = 'CardTitle';
+export function CardTitle({ className, ...props }: ComponentProps<'h3'>) {
+  return (
+    <h3
+      className={cn('text-lg font-semibold leading-tight tracking-tight', className)}
+      data-testid="ui-card-title"
+      {...props}
+    />
+  );
+}
 
-export const CardDescription = forwardRef<HTMLParagraphElement, HTMLAttributes<HTMLParagraphElement>>(
-  ({ className, ...props }, ref) => (
-    <p ref={ref} className={cn('text-sm text-muted-foreground', className)} {...props} />
-  ),
-);
-CardDescription.displayName = 'CardDescription';
+export function CardDescription({ className, ...props }: ComponentProps<'p'>) {
+  return (
+    <p
+      className={cn('text-sm text-muted-foreground', className)}
+      data-testid="ui-card-description"
+      {...props}
+    />
+  );
+}
 
-export const CardContent = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
-  ({ className, ...props }, ref) => (
-    <div ref={ref} className={cn('px-5 pb-5 pt-0', className)} {...props} />
-  ),
-);
-CardContent.displayName = 'CardContent';
+export function CardContent({ className, ...props }: ComponentProps<'div'>) {
+  return (
+    <div className={cn('px-5 pb-5 pt-0', className)} data-testid="ui-card-content" {...props} />
+  );
+}

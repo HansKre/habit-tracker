@@ -33,7 +33,9 @@ export function formatLocalDateKeyFromMs(ms: number): string {
 }
 
 export function getUtcDateKey(date: Date = new Date()): string {
-  return formatUtcMsToDateKey(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  return formatUtcMsToDateKey(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
+  );
 }
 
 export function shiftDateKey(dateKey: string, deltaDays: number): string {
@@ -41,7 +43,9 @@ export function shiftDateKey(dateKey: string, deltaDays: number): string {
 }
 
 export function diffDaysBetween(fromDateKey: string, toDateKey: string): number {
-  return Math.round((parseDateKeyToUtcMs(toDateKey) - parseDateKeyToUtcMs(fromDateKey)) / MS_PER_DAY);
+  return Math.round(
+    (parseDateKeyToUtcMs(toDateKey) - parseDateKeyToUtcMs(fromDateKey)) / MS_PER_DAY,
+  );
 }
 
 export function getEffectiveCount(
@@ -161,7 +165,7 @@ export function buildDescendingDatePage(
   return { dates, nextCursor };
 }
 
-export interface YearDayStatsDto {
+export type YearDayStatsDto = {
   elapsedDays: number;
   trackedDays: number;
   untrackedDays: number;
@@ -171,7 +175,7 @@ export interface YearDayStatsDto {
   superFailEntries: number;
   successRate: number;
   allCompletedDays: number;
-}
+};
 
 export function calculateYearDayStats(
   year: number,
@@ -250,21 +254,21 @@ export function calculateYearDayStats(
   };
 }
 
-export interface WinningStreakDto {
+export type WinningStreakDto = {
   startDate: string;
   endDate: string;
   length: number;
   isCurrent: boolean;
   isLongest: boolean;
-}
+};
 
-export interface HabitWinningStreaksDto {
+export type HabitWinningStreaksDto = {
   habitId: string;
   currentStreak: number;
   longestStreak: number;
   totalSuccessDays: number;
   streaks: WinningStreakDto[];
-}
+};
 
 export function calculateHabitWinningStreaks(
   habitId: string,
@@ -292,23 +296,17 @@ export function calculateHabitWinningStreaks(
 
   successDates.sort();
 
-  if (successDates.length === 0) {
-    return {
-      habitId,
-      currentStreak: 0,
-      longestStreak: 0,
-      totalSuccessDays: 0,
-      streaks: [],
-    };
+  const [firstDate, ...restDates] = successDates;
+  if (firstDate === undefined) {
+    return { habitId, currentStreak: 0, longestStreak: 0, totalSuccessDays: 0, streaks: [] };
   }
 
   const rawRuns: Array<{ startDate: string; endDate: string; length: number }> = [];
-  let runStart = successDates[0]!;
-  let runEnd = successDates[0]!;
+  let runStart = firstDate;
+  let runEnd = firstDate;
   let runLength = 1;
 
-  for (let i = 1; i < successDates.length; i++) {
-    const curr = successDates[i]!;
+  for (const curr of restDates) {
     if (shiftDateKey(runEnd, 1) === curr) {
       runEnd = curr;
       runLength += 1;
@@ -333,8 +331,7 @@ export function calculateHabitWinningStreaks(
   let currentStreak = 0;
 
   const streaks: WinningStreakDto[] = rawRuns.map((run) => {
-    const isCurrent =
-      run.endDate === referenceDate || (run.endDate === yesterday && !brokenToday);
+    const isCurrent = run.endDate === referenceDate || (run.endDate === yesterday && !brokenToday);
     if (isCurrent) {
       currentStreak = run.length;
     }
@@ -356,15 +353,15 @@ export function calculateHabitWinningStreaks(
   };
 }
 
-export interface HabitCounterMonthSummaryDto {
+export type HabitCounterMonthSummaryDto = {
   monthIndex0: number;
   total: number;
   failDays: number;
   zeroDays: number;
   max: number;
-}
+};
 
-export interface HabitCounterSummaryDto {
+export type HabitCounterSummaryDto = {
   habitId: string;
   trackedDays: number;
   zeroDays: number;
@@ -383,7 +380,7 @@ export interface HabitCounterSummaryDto {
     fourPlus: number;
   };
   failEntries: Array<{ date: string; count: number }>;
-}
+};
 
 export function calculateHabitCounterSummary(
   habitId: string,
@@ -521,8 +518,7 @@ export function expandImplicitCounterEntries(
     }
     const createdStart = getImplicitCounterStartDate(habit, formatDateFromMs);
     const habitStart = createdStart > effectiveFrom ? createdStart : effectiveFrom;
-    const archivedDate =
-      habit.archivedAt !== null ? formatDateFromMs(habit.archivedAt) : null;
+    const archivedDate = habit.archivedAt !== null ? formatDateFromMs(habit.archivedAt) : null;
     const habitEnd =
       archivedDate !== null && archivedDate < effectiveTo ? archivedDate : effectiveTo;
 

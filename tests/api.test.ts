@@ -68,7 +68,6 @@ describe('API integration, auth, CSRF, and user isolation', () => {
   });
 
   it('creates habits, upserts daily entries, enforces user isolation, and archives/restores', async () => {
-
     // Create habit as User A
     const createRes = await app.request(
       '/api/habits',
@@ -207,7 +206,11 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     );
     expect(logoutRes.status).toBe(200);
 
-    const meAfterLogout = await app.request('/api/auth/me', { headers: { Cookie: userACookie } }, env);
+    const meAfterLogout = await app.request(
+      '/api/auth/me',
+      { headers: { Cookie: userACookie } },
+      env,
+    );
     expect(meAfterLogout.status).toBe(401);
   });
 
@@ -259,7 +262,6 @@ describe('API integration, auth, CSRF, and user isolation', () => {
   });
 
   it('preserves comments on status-only updates, supports deleting entries, and serves calendar with user isolation', async () => {
-
     const cookieA = await seedUserSession(env, 'sub-cal-a', 'cal-a@example.com', 'Cal Alice');
     const cookieB = await seedUserSession(env, 'sub-cal-b', 'cal-b@example.com', 'Cal Bob');
 
@@ -355,7 +357,10 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     const calA = (await calARes.json()) as {
       year: number;
       habits: Array<{ id: string }>;
-      entriesByDate: Record<string, Array<{ habitId: string; status: string; note: string | null }>>;
+      entriesByDate: Record<
+        string,
+        Array<{ habitId: string; status: string; note: string | null }>
+      >;
     };
     expect(calA.year).toBe(2026);
     expect(calA.habits).toHaveLength(1);
@@ -413,7 +418,6 @@ describe('API integration, auth, CSRF, and user isolation', () => {
   });
 
   it('supports super_fail entries and paginated descending /api/habits/days with user isolation', async () => {
-
     const cookieA = await seedUserSession(env, 'sub-days-a', 'days-a@example.com', 'Days Alice');
     const cookieB = await seedUserSession(env, 'sub-days-b', 'days-b@example.com', 'Days Bob');
 
@@ -507,7 +511,6 @@ describe('API integration, auth, CSRF, and user isolation', () => {
   });
 
   it('supports small_counter and large_counter habits, editing habitType, rejecting super_fail, and returning counts across endpoints', async () => {
-
     const cookie = await seedUserSession(env, 'sub-counter', 'counter@example.com', 'Counter User');
 
     // Create small_counter and large_counter habits
@@ -661,7 +664,10 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     expect(calRes.status).toBe(200);
     const calBody = (await calRes.json()) as {
       habits: Array<{ id: string; habitType: string }>;
-      entriesByDate: Record<string, Array<{ habitId: string; status: string; count: number | null }>>;
+      entriesByDate: Record<
+        string,
+        Array<{ habitId: string; status: string; count: number | null }>
+      >;
     };
     expect(calBody.habits.find((h) => h.id === largeCreated.habit.id)?.habitType).toBe(
       'large_counter',

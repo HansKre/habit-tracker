@@ -2,7 +2,8 @@ import { DetailedError, hc, parseResponse, type ClientResponse } from 'hono/clie
 import { OFFLINE_MUTATION_ERROR_MESSAGE } from '@shared/pwa';
 import type { AppType } from '@server/index';
 
-const DEFAULT_ERROR_MESSAGE = 'Die Anfrage konnte nicht verarbeitet werden. Bitte versuche es erneut.';
+const DEFAULT_ERROR_MESSAGE =
+  'Die Anfrage konnte nicht verarbeitet werden. Bitte versuche es erneut.';
 
 export class ApiError extends Error {
   readonly status: number;

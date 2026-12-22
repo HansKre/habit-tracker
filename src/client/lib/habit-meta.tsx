@@ -36,7 +36,8 @@ export const HABIT_TYPE_META: Record<
   small_counter: {
     label: 'Kleiner Zähler',
     shortLabel: 'Zähler (klein)',
-    description: 'Kleine Werte (1, 2, 3 …) per Klick auf × / ✓ · 0 = automatisch Erfolg, mit Kommentar',
+    description:
+      'Kleine Werte (1, 2, 3 …) per Klick auf × / ✓ · 0 = automatisch Erfolg, mit Kommentar',
     icon: Hash,
   },
   large_counter: {
@@ -64,7 +65,7 @@ export function formatCompactCount(value: number): string {
   return `${Math.round(value / 1000)}k`;
 }
 
-export interface CounterTone {
+export type CounterTone = {
   level: 0 | 1 | 2 | 3 | 4;
   tileClass: string;
   cellClass: string;
@@ -72,7 +73,7 @@ export interface CounterTone {
   pillClass: string;
   dotClass: string;
   textClass: string;
-}
+};
 
 const COUNTER_HEAT_TONES: Record<1 | 2 | 3 | 4, CounterTone> = {
   1: {
@@ -107,8 +108,7 @@ const COUNTER_HEAT_TONES: Record<1 | 2 | 3 | 4, CounterTone> = {
   },
   4: {
     level: 4,
-    tileClass:
-      'border-red-700/65 bg-red-600/[0.15] dark:border-red-500/65 dark:bg-red-500/[0.18]',
+    tileClass: 'border-red-700/65 bg-red-600/[0.15] dark:border-red-500/65 dark:bg-red-500/[0.18]',
     cellClass:
       'border-red-600/75 bg-red-600/35 hover:bg-red-600/45 dark:border-red-500/75 dark:bg-red-500/40',
     badgeClass:
@@ -125,8 +125,7 @@ export function getSmallCounterTone(count: number): CounterTone {
       level: 0,
       tileClass: 'border-emerald-500/35 bg-emerald-500/[0.06]',
       cellClass: 'border-emerald-500/50 bg-emerald-500/15 hover:bg-emerald-500/25',
-      badgeClass:
-        'border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+      badgeClass: 'border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
       pillClass: 'border-emerald-600 bg-emerald-600 text-white shadow-sm',
       dotClass: 'bg-emerald-500',
       textClass: 'text-emerald-700 dark:text-emerald-300',

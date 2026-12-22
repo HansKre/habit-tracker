@@ -2,11 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import {
-  API_CACHE_NAME,
-  classifyRequest,
-  getObsoleteCacheNames,
-} from '@shared/pwa';
+import { API_CACHE_NAME, classifyRequest, getObsoleteCacheNames, isSwMessage } from '@shared/pwa';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.resolve(__dirname, '../src/client/public');
@@ -54,15 +50,15 @@ describe('PWA request classification', () => {
     expect(classifyRequest(new URL(`${origin}/api/habits`), origin, 'GET', 'cors')).toBe(
       'api-read',
     );
-    expect(classifyRequest(new URL(`${origin}/api/habits/today?date=2026-12-18`), origin, 'GET', 'cors')).toBe(
-      'api-read',
-    );
+    expect(
+      classifyRequest(new URL(`${origin}/api/habits/today?date=2026-12-18`), origin, 'GET', 'cors'),
+    ).toBe('api-read');
     expect(classifyRequest(new URL(`${origin}/api/habits/days`), origin, 'GET', 'cors')).toBe(
       'api-read',
     );
-    expect(classifyRequest(new URL(`${origin}/api/habits/calendar?year=2026`), origin, 'GET', 'cors')).toBe(
-      'api-read',
-    );
+    expect(
+      classifyRequest(new URL(`${origin}/api/habits/calendar?year=2026`), origin, 'GET', 'cors'),
+    ).toBe('api-read');
   });
 
   it('bypasses API mutations and unknown API routes', () => {
@@ -70,9 +66,9 @@ describe('PWA request classification', () => {
     expect(classifyRequest(new URL(`${origin}/api/habits/123`), origin, 'PATCH', 'cors')).toBe(
       'bypass',
     );
-    expect(classifyRequest(new URL(`${origin}/api/habits/123/entries`), origin, 'DELETE', 'cors')).toBe(
-      'bypass',
-    );
+    expect(
+      classifyRequest(new URL(`${origin}/api/habits/123/entries`), origin, 'DELETE', 'cors'),
+    ).toBe('bypass');
     expect(classifyRequest(new URL(`${origin}/api/other`), origin, 'GET', 'cors')).toBe('bypass');
   });
 
@@ -102,12 +98,12 @@ describe('PWA request classification', () => {
     expect(
       classifyRequest(new URL(`${origin}/assets/index-abc123.js`), origin, 'GET', 'cors'),
     ).toBe('static-immutable');
-    expect(
-      classifyRequest(new URL(`${origin}/icons/icon-192.png`), origin, 'GET', 'no-cors'),
-    ).toBe('static-revalidate');
-    expect(
-      classifyRequest(new URL(`${origin}/manifest.webmanifest`), origin, 'GET', 'cors'),
-    ).toBe('static-revalidate');
+    expect(classifyRequest(new URL(`${origin}/icons/icon-192.png`), origin, 'GET', 'no-cors')).toBe(
+      'static-revalidate',
+    );
+    expect(classifyRequest(new URL(`${origin}/manifest.webmanifest`), origin, 'GET', 'cors')).toBe(
+      'static-revalidate',
+    );
     expect(classifyRequest(new URL(`${origin}/favicon.svg`), origin, 'GET', 'no-cors')).toBe(
       'static-revalidate',
     );
@@ -156,10 +152,7 @@ describe('PWA manifest and icons', () => {
     expect(manifest.icons.some((icon) => icon.sizes === '512x512')).toBe(true);
     expect(manifest.icons.some((icon) => icon.purpose === 'maskable')).toBe(true);
 
-    const iconPaths = [
-      ...manifest.icons.map((icon) => icon.src),
-      '/icons/apple-touch-icon.png',
-    ];
+    const iconPaths = [...manifest.icons.map((icon) => icon.src), '/icons/apple-touch-icon.png'];
 
     for (const src of iconPaths) {
       const diskPath = path.join(publicDir, src.replace(/^\//, ''));
@@ -169,5 +162,15 @@ describe('PWA manifest and icons', () => {
       // Verify PNG magic signature: 89 50 4E 47
       expect(buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))).toBe(true);
     }
+  });
+});
+
+describe('service worker messages', () => {
+  it('accepts only known message types', () => {
+    expect(isSwMessage({ type: 'SKIP_WAITING' })).toBe(true);
+    expect(isSwMessage({ type: 'CLEAR_USER_CACHE' })).toBe(true);
+    expect(isSwMessage({ type: 'OTHER' })).toBe(false);
+    expect(isSwMessage(null)).toBe(false);
+    expect(isSwMessage('SKIP_WAITING')).toBe(false);
   });
 });

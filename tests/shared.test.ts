@@ -212,7 +212,7 @@ describe('day-based calendar and annual statistics helpers', () => {
     expect(page1.dates).toEqual(['2026-01-05', '2026-01-04', '2026-01-03']);
     expect(page1.nextCursor).toBe('2026-01-02');
 
-    const page2 = buildDescendingDatePage(page1.nextCursor!, 3, '2026-01-01');
+    const page2 = buildDescendingDatePage(page1.nextCursor ?? '', 3, '2026-01-01');
     expect(page2.dates).toEqual(['2026-01-02', '2026-01-01']);
     expect(page2.nextCursor).toBeNull();
 
@@ -428,7 +428,12 @@ describe('day-based calendar and annual statistics helpers', () => {
     expect(summary.failDays).toBe(1);
     expect(summary.totalCount).toBe(250);
 
-    const yearStats = calculateYearDayStats(2026, '2026-05-06', expandedMay, new Set(['lc-1', 'sc-1']));
+    const yearStats = calculateYearDayStats(
+      2026,
+      '2026-05-06',
+      expandedMay,
+      new Set(['lc-1', 'sc-1']),
+    );
     expect(yearStats.allCompletedDays).toBe(4);
   });
 });
@@ -439,5 +444,21 @@ describe('login error messages', () => {
     expect(getLoginErrorMessage('constructor')).toBe('Anmeldung fehlgeschlagen.');
     expect(getLoginErrorMessage('__proto__')).toBe('Anmeldung fehlgeschlagen.');
     expect(getLoginErrorMessage('oauth_cancelled')).toContain('abgebrochen');
+  });
+});
+
+describe('entry status labels', () => {
+  it('labels comment and counter entries', async () => {
+    const { getEntryStatusLabel } = await import('@/lib/entry-status');
+    expect(getEntryStatusLabel('comment', { status: 'success' })).toBe('Erledigt');
+    expect(getEntryStatusLabel('comment', { status: 'super_fail' })).toBe('Super-Fail');
+    expect(getEntryStatusLabel('comment', { status: 'missed' })).toBe('Nicht erfolgreich');
+    expect(getEntryStatusLabel('small_counter', { status: 'success', count: 0 })).toBe(
+      '0 (Erfolg)',
+    );
+    expect(getEntryStatusLabel('small_counter', { status: 'missed', count: 3 })).toBe('3× Fail');
+    expect(getEntryStatusLabel('large_counter', { status: 'missed', count: 1250 })).toMatch(
+      /^1\.250 \(Fail\)$/,
+    );
   });
 });

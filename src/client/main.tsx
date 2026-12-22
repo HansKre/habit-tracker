@@ -2,10 +2,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
+import { AppEffects } from '@/components/AppEffects';
 import { Toaster } from '@/components/ui/sonner';
-import { PwaProvider } from '@/lib/pwa';
 import { queryClient } from '@/lib/queries';
-import { ThemeProvider } from '@/lib/theme';
 import { router } from '@/router';
 import '@/styles/globals.css';
 
@@ -16,13 +15,10 @@ if (!rootEl) {
 
 createRoot(rootEl).render(
   <StrictMode>
-    <ThemeProvider>
-      <QueryClientProvider client={queryClient}>
-        <PwaProvider>
-          <RouterProvider router={router} />
-          <Toaster />
-        </PwaProvider>
-      </QueryClientProvider>
-    </ThemeProvider>
+    <QueryClientProvider client={queryClient}>
+      <AppEffects />
+      <RouterProvider router={router} />
+      <Toaster />
+    </QueryClientProvider>
   </StrictMode>,
 );

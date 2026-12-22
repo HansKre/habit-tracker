@@ -7,7 +7,9 @@ export type HabitTypeFlags = {
   hasLargeCounterHabit: boolean;
 };
 
-export function useHabitTypeFlags(habits: ReadonlyArray<Pick<HabitDto, 'habitType'>>): HabitTypeFlags {
+export function useHabitTypeFlags(
+  habits: ReadonlyArray<Pick<HabitDto, 'habitType'>>,
+): HabitTypeFlags {
   return useMemo(
     () => ({
       hasCommentHabit: habits.some((h) => h.habitType === 'comment'),

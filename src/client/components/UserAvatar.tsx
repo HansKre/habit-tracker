@@ -14,7 +14,9 @@ export function UserAvatar({ user, className, fallbackClassName }: Props) {
       {user.avatarUrl ? (
         <AvatarImage src={user.avatarUrl} alt={user.name} referrerPolicy="no-referrer" />
       ) : null}
-      <AvatarFallback className={fallbackClassName}>{getInitials(user.name) || 'HT'}</AvatarFallback>
+      <AvatarFallback className={fallbackClassName}>
+        {getInitials(user.name) || 'HT'}
+      </AvatarFallback>
     </Avatar>
   );
 }

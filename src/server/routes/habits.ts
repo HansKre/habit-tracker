@@ -145,7 +145,8 @@ export const habitRoutes = new Hono<AuthedEnv>()
     const oldestDate = dates[dates.length - 1];
 
     if (oldestDate === undefined) {
-      return c.json({ habits: habitDtos, days: [] as DayFeedItemDto[], nextCursor: null }, 200);
+      const days: DayFeedItemDto[] = [];
+      return c.json({ habits: habitDtos, days, nextCursor: null }, 200);
     }
 
     const activeHabitIds = activeHabits.map((h) => h.id);

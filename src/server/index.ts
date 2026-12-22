@@ -34,10 +34,7 @@ export function createApp() {
 
   app.use('/api/*', csrfProtection);
 
-  const apiRoutes = app
-    .basePath('/api')
-    .route('/auth', authRoutes)
-    .route('/habits', habitRoutes);
+  const apiRoutes = app.basePath('/api').route('/auth', authRoutes).route('/habits', habitRoutes);
 
   app.notFound(async (c) => {
     if (c.req.path.startsWith('/api/')) {

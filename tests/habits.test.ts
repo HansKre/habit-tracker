@@ -64,7 +64,11 @@ describe('habit routes: type conversion, counts, removed endpoints', () => {
   }
 
   async function entriesOf(habitId: string): Promise<Record<string, Entry>> {
-    const res = await app.request('/api/habits/calendar?year=2026', { headers: { Cookie: cookie } }, env);
+    const res = await app.request(
+      '/api/habits/calendar?year=2026',
+      { headers: { Cookie: cookie } },
+      env,
+    );
     const body = (await res.json()) as { entriesByDate: Record<string, Entry[]> };
     const result: Record<string, Entry> = {};
     for (const [date, list] of Object.entries(body.entriesByDate)) {
@@ -139,7 +143,11 @@ describe('habit routes: type conversion, counts, removed endpoints', () => {
       env,
     );
     expect(res.status).toBe(200);
-    const archived = await app.request('/api/habits?archived=true', { headers: { Cookie: cookie } }, env);
+    const archived = await app.request(
+      '/api/habits?archived=true',
+      { headers: { Cookie: cookie } },
+      env,
+    );
     const body = (await archived.json()) as { habits: Array<{ id: string }> };
     expect(body.habits.some((h) => h.id === habitId)).toBe(false);
     expect((await patch(habitId, { name: 'x' })).status).toBe(404);
