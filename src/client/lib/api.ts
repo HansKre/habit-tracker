@@ -1,6 +1,11 @@
 import { DetailedError, hc, parseResponse, type ClientResponse } from 'hono/client';
-import { OFFLINE_MUTATION_ERROR_MESSAGE } from '@shared/pwa';
+import {
+  FROM_CACHE_HEADER,
+  FROM_CACHE_HEADER_VALUE,
+  OFFLINE_MUTATION_ERROR_MESSAGE,
+} from '@shared/pwa';
 import type { AppType } from '@server/index';
+import { clearApiUrlStale, markApiUrlStale } from '@/state/pwa';
 
 const DEFAULT_ERROR_MESSAGE =
   'Die Anfrage konnte nicht verarbeitet werden. Bitte versuche es erneut.';
@@ -56,10 +61,24 @@ function toApiError(err: DetailedError): ApiError {
   return new ApiError(getErrorMessage(data, status), status, data);
 }
 
+function trackApiCacheStatus(response: Response): void {
+  if (!response.url) {
+    return;
+  }
+  if (response.headers.get(FROM_CACHE_HEADER) === FROM_CACHE_HEADER_VALUE) {
+    markApiUrlStale(response.url);
+  } else {
+    clearApiUrlStale(response.url);
+  }
+}
+
 /** Typed success body (inferred from the Hono route); non-2xx responses throw ApiError. */
 export async function readApi<T extends ClientResponse<unknown>>(res: T | Promise<T>) {
   try {
-    return await parseResponse(res);
+    const data = await parseResponse(res);
+    const response = await res;
+    trackApiCacheStatus(response);
+    return data;
   } catch (err) {
     if (err instanceof DetailedError) {
       throw toApiError(err);

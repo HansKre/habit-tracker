@@ -2,17 +2,21 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { toast } from 'sonner';
-import { API_CACHE_NAME, type SwMessage } from '@shared/pwa';
+import { API_CACHE_NAME, isSwClientMessage, type SwMessage } from '@shared/pwa';
 import {
+  clearAllStaleApiUrls,
+  clearApiUrlStale,
   detectStandalone,
   installPromptAtom,
   isBeforeInstallPromptEvent,
   isInstalledAtom,
   isOnlineAtom,
+  isShowingStaleDataAtom,
   updateAvailableAtom,
   waitingWorkerAtom,
   type InstallOutcome,
 } from '@/state/pwa';
+import { getQueryKeyForApiUrl, queryKeys } from './query-keys';
 
 const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const UPDATE_TOAST_ID = 'pwa-update';
@@ -37,6 +41,7 @@ function postSwMessage(worker: ServiceWorker | null | undefined, message: SwMess
 }
 
 export async function clearPwaUserCaches(): Promise<void> {
+  clearAllStaleApiUrls();
   try {
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       postSwMessage(navigator.serviceWorker.controller, { type: 'CLEAR_USER_CACHE' });
@@ -51,6 +56,7 @@ export async function clearPwaUserCaches(): Promise<void> {
 
 export type PwaState = {
   isOnline: boolean;
+  isShowingStaleData: boolean;
   isInstalled: boolean;
   canPromptInstall: boolean;
   isIosSafari: boolean;
@@ -72,6 +78,7 @@ function useApplyUpdate(): () => void {
 
 export function usePwa(): PwaState {
   const isOnline = useAtomValue(isOnlineAtom);
+  const isShowingStaleData = useAtomValue(isShowingStaleDataAtom);
   const isInstalled = useAtomValue(isInstalledAtom);
   const updateAvailable = useAtomValue(updateAvailableAtom);
   const [installPrompt, setInstallPrompt] = useAtom(installPromptAtom);
@@ -95,6 +102,7 @@ export function usePwa(): PwaState {
 
   return {
     isOnline,
+    isShowingStaleData,
     isInstalled,
     canPromptInstall: installPrompt !== null && !isInstalled,
     isIosSafari: detectIosSafari() && !isInstalled,
@@ -168,8 +176,9 @@ export function useInstallPromptEffect(): void {
   }, [setIsInstalled, setInstallPrompt]);
 }
 
-/** Registers the service worker, announces waiting updates and reloads on takeover. */
+/** Registers the service worker, handles background update messages, and reloads on takeover. */
 export function useServiceWorkerEffect(): void {
+  const qc = useQueryClient();
   const setWaitingWorker = useSetAtom(waitingWorkerAtom);
 
   useEffect(() => {
@@ -209,7 +218,27 @@ export function useServiceWorkerEffect(): void {
       window.location.reload();
     };
 
+    const handleSwMessage = (event: MessageEvent) => {
+      if (!isSwClientMessage(event.data)) {
+        return;
+      }
+      if (event.data.type === 'API_CACHE_UPDATED') {
+        clearApiUrlStale(event.data.url);
+        const queryKey = getQueryKeyForApiUrl(event.data.url);
+        if (queryKey) {
+          void qc.invalidateQueries({ queryKey });
+        }
+        return;
+      }
+      if (event.data.type === 'AUTH_INVALIDATED') {
+        clearAllStaleApiUrls();
+        qc.setQueryData(queryKeys.me, null);
+        qc.removeQueries({ queryKey: queryKeys.all });
+      }
+    };
+
     navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
 
     void navigator.serviceWorker
       .register('/sw.js', { scope: '/', updateViaCache: 'none' })
@@ -253,7 +282,8 @@ export function useServiceWorkerEffect(): void {
     return () => {
       cancelled = true;
       navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [setWaitingWorker]);
+  }, [qc, setWaitingWorker]);
 }

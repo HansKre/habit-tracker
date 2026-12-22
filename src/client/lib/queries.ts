@@ -24,6 +24,9 @@ import { formatGermanNumber } from './habit-meta';
 import { apiClient, ApiError, assertOnlineForMutation, readApi } from './api';
 import { isTypeChangeConversionError } from './habit-type-change';
 import { clearPwaUserCaches } from './pwa';
+import { CALENDAR_KEY, DAYS_FEED_KEY, HABITS_KEY, queryKeys } from './query-keys';
+
+export { queryKeys };
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -52,18 +55,7 @@ export const queryClient = new QueryClient({
   },
 });
 
-const HABITS_KEY = ['habits'] as const;
-const DAYS_FEED_KEY = ['habits', 'days'] as const;
-const CALENDAR_KEY = ['habits', 'calendar'] as const;
 const HABIT_ENTRY_MUTATION_KEY = ['habit-entry'] as const;
-
-export const queryKeys = {
-  all: HABITS_KEY,
-  me: ['auth', 'me'] as const,
-  daysFeed: (startDate: string, limit = 14) => [...DAYS_FEED_KEY, startDate, limit] as const,
-  habits: (archived: boolean) => ['habits', 'list', { archived }] as const,
-  calendar: (year: number) => [...CALENDAR_KEY, year] as const,
-};
 
 export async function fetchCurrentUser(): Promise<UserDto | null> {
   if (await completePendingLogout()) {

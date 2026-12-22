@@ -1,4 +1,4 @@
-import { atom } from 'jotai';
+import { atom, getDefaultStore } from 'jotai';
 
 export type InstallOutcome = 'accepted' | 'dismissed';
 
@@ -27,3 +27,36 @@ export const isInstalledAtom = atom<boolean>(detectStandalone());
 export const installPromptAtom = atom<BeforeInstallPromptEvent | null>(null);
 export const waitingWorkerAtom = atom<ServiceWorker | null>(null);
 export const updateAvailableAtom = atom((get) => get(waitingWorkerAtom) !== null);
+
+export const staleApiUrlsAtom = atom<ReadonlySet<string>>(new Set<string>());
+export const isShowingStaleDataAtom = atom((get) => get(staleApiUrlsAtom).size > 0);
+
+const defaultStore = getDefaultStore();
+
+export function markApiUrlStale(url: string): void {
+  const prev = defaultStore.get(staleApiUrlsAtom);
+  if (prev.has(url)) {
+    return;
+  }
+  const next = new Set(prev);
+  next.add(url);
+  defaultStore.set(staleApiUrlsAtom, next);
+}
+
+export function clearApiUrlStale(url: string): void {
+  const prev = defaultStore.get(staleApiUrlsAtom);
+  if (!prev.has(url)) {
+    return;
+  }
+  const next = new Set(prev);
+  next.delete(url);
+  defaultStore.set(staleApiUrlsAtom, next);
+}
+
+export function clearAllStaleApiUrls(): void {
+  const prev = defaultStore.get(staleApiUrlsAtom);
+  if (prev.size === 0) {
+    return;
+  }
+  defaultStore.set(staleApiUrlsAtom, new Set<string>());
+}
