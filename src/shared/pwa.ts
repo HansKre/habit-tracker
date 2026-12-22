@@ -6,6 +6,7 @@ export const OFFLINE_NO_CACHE_ERROR_MESSAGE =
 export const OFFLINE_MUTATION_ERROR_MESSAGE =
   'Du bist aktuell offline. Änderungen sind erst wieder mit Internetverbindung möglich.';
 
+export const THEME_STORAGE_KEY = 'habit-tracker-theme';
 export const THEME_COLOR_LIGHT = '#f8fafc';
 export const THEME_COLOR_DARK = '#080e17';
 
@@ -67,7 +68,8 @@ export function classifyRequest(
   if (
     url.pathname.startsWith('/icons/') ||
     url.pathname === '/manifest.webmanifest' ||
-    url.pathname === '/favicon.svg'
+    url.pathname === '/favicon.svg' ||
+    url.pathname === '/theme-init.js'
   ) {
     return 'static-revalidate';
   }

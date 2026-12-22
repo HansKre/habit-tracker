@@ -5,7 +5,6 @@ import {
   calendarQuerySchema,
   createHabitSchema,
   daysFeedQuerySchema,
-  deleteEntryQuerySchema,
   entriesQuerySchema,
   HABIT_COLORS,
   HABIT_ICONS,
@@ -14,7 +13,6 @@ import {
   todayQuerySchema,
   trackedDatesQuerySchema,
   updateHabitSchema,
-  upsertEntrySchema,
   type CalendarEntryDto,
   type DayFeedItemDto,
   type EntryStatus,
@@ -37,6 +35,7 @@ import {
   shiftDateKey,
 } from '@shared/stats';
 import { habitEntries, habits, type HabitEntryRow, type HabitRow } from '../db/schema';
+import { serverDeleteEntryQuerySchema, serverUpsertEntrySchema } from '../lib/entry-date';
 import { validate } from '../lib/validator';
 import { requireAuth } from '../middleware/auth';
 import type { AppEnv } from '../types';
@@ -504,7 +503,7 @@ export const habitRoutes = new Hono<AppEnv>()
       200,
     );
   })
-  .post('/:id/entries', validate('json', upsertEntrySchema), async (c) => {
+  .post('/:id/entries', validate('json', serverUpsertEntrySchema), async (c) => {
     const user = c.var.user!;
     const habitId = c.req.param('id');
     const body = c.req.valid('json');
@@ -586,7 +585,7 @@ export const habitRoutes = new Hono<AppEnv>()
 
     return c.json({ entry: toEntryDto(saved) }, 200);
   })
-  .delete('/:id/entries', validate('query', deleteEntryQuerySchema), async (c) => {
+  .delete('/:id/entries', validate('query', serverDeleteEntryQuerySchema), async (c) => {
     const user = c.var.user!;
     const habitId = c.req.param('id');
     const { date } = c.req.valid('query');

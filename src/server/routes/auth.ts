@@ -1,5 +1,6 @@
 import { and, eq, lt } from 'drizzle-orm';
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { sessions, users } from '../db/schema';
@@ -11,40 +12,81 @@ import {
   timingSafeEqualStrings,
   verifySignedPayload,
 } from '../lib/crypto';
-import { isHttpsOrigin, resolveAppOrigin } from '../lib/origin';
+import { resolveAppOrigin } from '../lib/origin';
 import {
-  resolveSessionFromCookie,
-  SESSION_COOKIE_NAME,
+  clearSessionCookie,
+  getSessionCookieName,
+  isSecureContext,
   SESSION_TTL_MS,
-} from '../middleware/auth';
-import type { AppEnv } from '../types';
+  setSessionCookie,
+} from '../lib/session-cookie';
+import { resolveSessionFromCookie } from '../middleware/auth';
+import type { AppEnv, EnvBindings } from '../types';
 
 const OAUTH_STATE_COOKIE = 'ht_oauth_state';
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000; // 10 Minuten
+const OAUTH_STATE_COOKIE_PATH = '/api/auth';
+export const MIN_SESSION_SECRET_LENGTH = 32;
 
-interface OAuthStatePayload {
-  state: string;
-  codeVerifier: string;
-  exp: number;
+const oauthStatePayloadSchema = z.object({
+  state: z.string().min(1),
+  codeVerifier: z.string().min(1),
+  exp: z.number(),
+});
+
+type OAuthStatePayload = z.infer<typeof oauthStatePayloadSchema>;
+
+type OAuthConfig = {
+  clientId: string;
+  clientSecret: string;
+  sessionSecret: string;
+};
+
+/** Returns null (fail closed) when OAuth secrets are missing or SESSION_SECRET is too weak. */
+export function getOAuthConfig(env: EnvBindings): OAuthConfig | null {
+  const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SESSION_SECRET } = env;
+  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !SESSION_SECRET) {
+    return null;
+  }
+  if (SESSION_SECRET.length < MIN_SESSION_SECRET_LENGTH) {
+    console.error('SESSION_SECRET is too short; refusing to run OAuth.');
+    return null;
+  }
+  return {
+    clientId: GOOGLE_CLIENT_ID,
+    clientSecret: GOOGLE_CLIENT_SECRET,
+    sessionSecret: SESSION_SECRET,
+  };
 }
+
+function buildRedirectUri(c: Context<AppEnv>): string {
+  return `${resolveAppOrigin(c.req.raw, c.env)}/api/auth/google/callback`;
+}
+
+const CLEAR_SITE_DATA_CACHE = '"cache"';
 
 const googleTokenResponseSchema = z.object({
   access_token: z.string().min(1),
   token_type: z.string().optional(),
 });
 
+const googleTokenErrorSchema = z.object({
+  error: z.string().optional(),
+  error_description: z.string().optional(),
+});
+
 const googleUserInfoSchema = z.object({
   sub: z.string().min(1),
   email: z.string().email(),
-  email_verified: z.boolean().optional(),
+  email_verified: z.literal(true),
   name: z.string().min(1).optional(),
   picture: z.string().url().optional(),
 });
 
 export const authRoutes = new Hono<AppEnv>()
   .get('/google', async (c) => {
-    const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SESSION_SECRET } = c.env;
-    if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !SESSION_SECRET) {
+    const config = getOAuthConfig(c.env);
+    if (!config) {
       return c.json(
         {
           error:
@@ -58,30 +100,24 @@ export const authRoutes = new Hono<AppEnv>()
     const codeVerifier = generateRandomToken(32);
     const codeChallenge = await createPkceChallenge(codeVerifier);
 
-    const signedState = await signPayload<OAuthStatePayload>(
-      {
-        state,
-        codeVerifier,
-        exp: Date.now() + OAUTH_STATE_TTL_MS,
-      },
-      SESSION_SECRET,
-    );
+    const statePayload: OAuthStatePayload = {
+      state,
+      codeVerifier,
+      exp: Date.now() + OAUTH_STATE_TTL_MS,
+    };
+    const signedState = await signPayload(statePayload, config.sessionSecret);
 
-    const secure = isHttpsOrigin(c.req.raw, c.env);
     setCookie(c, OAUTH_STATE_COOKIE, signedState, {
       httpOnly: true,
       sameSite: 'Lax',
-      secure,
-      path: '/api/auth',
+      secure: isSecureContext(c),
+      path: OAUTH_STATE_COOKIE_PATH,
       maxAge: Math.floor(OAUTH_STATE_TTL_MS / 1000),
     });
 
-    const appOrigin = resolveAppOrigin(c.req.raw, c.env);
-    const redirectUri = `${appOrigin}/api/auth/google/callback`;
-
     const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-    authUrl.searchParams.set('client_id', GOOGLE_CLIENT_ID);
-    authUrl.searchParams.set('redirect_uri', redirectUri);
+    authUrl.searchParams.set('client_id', config.clientId);
+    authUrl.searchParams.set('redirect_uri', buildRedirectUri(c));
     authUrl.searchParams.set('response_type', 'code');
     authUrl.searchParams.set('scope', 'openid email profile');
     authUrl.searchParams.set('state', state);
@@ -92,14 +128,14 @@ export const authRoutes = new Hono<AppEnv>()
     return c.redirect(authUrl.toString(), 302);
   })
   .get('/google/callback', async (c) => {
-    const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SESSION_SECRET } = c.env;
-    if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !SESSION_SECRET) {
+    const config = getOAuthConfig(c.env);
+    if (!config) {
       return c.redirect('/login?error=server_config', 302);
     }
 
     const oauthError = c.req.query('error');
     if (oauthError) {
-      deleteCookie(c, OAUTH_STATE_COOKIE, { path: '/api/auth' });
+      deleteCookie(c, OAUTH_STATE_COOKIE, { path: OAUTH_STATE_COOKIE_PATH });
       return c.redirect('/login?error=oauth_cancelled', 302);
     }
 
@@ -107,13 +143,17 @@ export const authRoutes = new Hono<AppEnv>()
     const state = c.req.query('state');
     const rawStateCookie = getCookie(c, OAUTH_STATE_COOKIE);
 
-    deleteCookie(c, OAUTH_STATE_COOKIE, { path: '/api/auth' });
+    deleteCookie(c, OAUTH_STATE_COOKIE, { path: OAUTH_STATE_COOKIE_PATH });
 
     if (!code || !state || !rawStateCookie) {
       return c.redirect('/login?error=oauth_state', 302);
     }
 
-    const statePayload = await verifySignedPayload<OAuthStatePayload>(rawStateCookie, SESSION_SECRET);
+    const statePayload = await verifySignedPayload(
+      rawStateCookie,
+      config.sessionSecret,
+      oauthStatePayloadSchema,
+    );
     if (
       !statePayload ||
       statePayload.exp < Date.now() ||
@@ -122,17 +162,14 @@ export const authRoutes = new Hono<AppEnv>()
       return c.redirect('/login?error=oauth_state', 302);
     }
 
-    const appOrigin = resolveAppOrigin(c.req.raw, c.env);
-    const redirectUri = `${appOrigin}/api/auth/google/callback`;
-
     const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         code,
-        client_id: GOOGLE_CLIENT_ID,
-        client_secret: GOOGLE_CLIENT_SECRET,
-        redirect_uri: redirectUri,
+        client_id: config.clientId,
+        client_secret: config.clientSecret,
+        redirect_uri: buildRedirectUri(c),
         grant_type: 'authorization_code',
         code_verifier: statePayload.codeVerifier,
       }),
@@ -141,15 +178,12 @@ export const authRoutes = new Hono<AppEnv>()
     if (!tokenResponse.ok) {
       let errorSummary = `status=${tokenResponse.status}`;
       try {
-        const errBody = (await tokenResponse.json()) as {
-          error?: string;
-          error_description?: string;
-        };
-        if (errBody.error) {
-          errorSummary += ` error=${errBody.error}`;
+        const errBody = googleTokenErrorSchema.safeParse(await tokenResponse.json());
+        if (errBody.success && errBody.data.error) {
+          errorSummary += ` error=${errBody.data.error}`;
         }
-        if (errBody.error_description) {
-          errorSummary += ` description=${errBody.error_description}`;
+        if (errBody.success && errBody.data.error_description) {
+          errorSummary += ` description=${errBody.data.error_description}`;
         }
       } catch {
         // Ignore non-JSON error body
@@ -175,7 +209,7 @@ export const authRoutes = new Hono<AppEnv>()
     }
 
     const parsedUser = googleUserInfoSchema.safeParse(await userInfoResponse.json());
-    if (!parsedUser.success || parsedUser.data.email_verified === false) {
+    if (!parsedUser.success) {
       return c.redirect('/login?error=oauth_profile', 302);
     }
 
@@ -229,31 +263,21 @@ export const authRoutes = new Hono<AppEnv>()
       createdAt: now,
     });
 
-    const secure = isHttpsOrigin(c.req.raw, c.env);
-    setCookie(c, SESSION_COOKIE_NAME, rawSessionToken, {
-      httpOnly: true,
-      sameSite: 'Lax',
-      secure,
-      path: '/',
-      maxAge: Math.floor(SESSION_TTL_MS / 1000),
-    });
+    setSessionCookie(c, rawSessionToken);
+    // Drop any offline API cache from a previous account on this device.
+    c.header('Clear-Site-Data', CLEAR_SITE_DATA_CACHE);
 
     return c.redirect('/', 302);
   })
   .post('/logout', async (c) => {
-    const rawToken = getCookie(c, SESSION_COOKIE_NAME);
+    const rawToken = getCookie(c, getSessionCookieName(c));
     if (rawToken) {
       const sessionId = await sha256Hex(rawToken);
       await c.var.db.delete(sessions).where(eq(sessions.id, sessionId));
     }
 
-    const secure = isHttpsOrigin(c.req.raw, c.env);
-    deleteCookie(c, SESSION_COOKIE_NAME, {
-      path: '/',
-      httpOnly: true,
-      sameSite: 'Lax',
-      secure,
-    });
+    clearSessionCookie(c);
+    c.header('Clear-Site-Data', CLEAR_SITE_DATA_CACHE);
 
     return c.json({ ok: true }, 200);
   })

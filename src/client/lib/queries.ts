@@ -12,17 +12,12 @@ import {
   type CreateHabitInput,
   type DaysFeedResponseDto,
   type EntryStatus,
-  type HabitDto,
-  type HabitHistoryDto,
-  type HabitTodayDto,
-  type TrackedDatesResponseDto,
   type UpdateHabitInput,
   type UserDto,
-  type YearCalendarResponseDto,
 } from '@shared/schemas';
 import { formatLocalDateKey } from '@shared/stats';
 import { formatGermanNumber } from './habit-meta';
-import { apiClient, ApiError, assertOnlineForMutation, parseApiResponse } from './api';
+import { apiClient, ApiError, assertOnlineForMutation, readApi } from './api';
 import { clearPwaUserCaches } from './pwa';
 
 export const queryClient = new QueryClient({
@@ -68,7 +63,7 @@ export async function fetchCurrentUser(): Promise<UserDto | null> {
   if (res.status === 401) {
     return null;
   }
-  const data = await parseApiResponse<{ user: UserDto }>(res);
+  const data = await readApi(res);
   return data.user;
 }
 
@@ -87,7 +82,7 @@ export function useTodayHabits(date: string = formatLocalDateKey()) {
       const res = await apiClient.api.habits.today.$get({
         query: { date },
       });
-      return parseApiResponse<{ date: string; habits: HabitTodayDto[] }>(res);
+      return readApi(res);
     },
   });
 }
@@ -104,7 +99,7 @@ export function useDaysFeed(startDate: string, limit = 14) {
           minDate: MIN_TRACKING_DATE,
         },
       });
-      return parseApiResponse<DaysFeedResponseDto>(res);
+      return readApi(res);
     },
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
@@ -117,7 +112,7 @@ export function useHabitsList(archived = false) {
       const res = await apiClient.api.habits.$get({
         query: { archived: archived ? 'true' : 'false' },
       });
-      return parseApiResponse<{ habits: HabitDto[] }>(res);
+      return readApi(res);
     },
   });
 }
@@ -130,7 +125,7 @@ export function useHabitHistory(habitId: string, date: string = formatLocalDateK
         param: { id: habitId },
         query: { date, days: String(days) },
       });
-      return parseApiResponse<HabitHistoryDto>(res);
+      return readApi(res);
     },
   });
 }
@@ -142,7 +137,7 @@ export function useTrackedDates(from: string, to: string) {
       const res = await apiClient.api.habits['tracked-dates'].$get({
         query: { from, to },
       });
-      return parseApiResponse<TrackedDatesResponseDto>(res);
+      return readApi(res);
     },
   });
 }
@@ -154,7 +149,7 @@ export function useYearCalendar(year: number) {
       const res = await apiClient.api.habits.calendar.$get({
         query: { year: String(year) },
       });
-      return parseApiResponse<YearCalendarResponseDto>(res);
+      return readApi(res);
     },
   });
 }
@@ -167,7 +162,7 @@ export function useCreateHabit() {
       const res = await apiClient.api.habits.$post({
         json: input,
       });
-      return parseApiResponse<{ habit: HabitDto }>(res);
+      return readApi(res);
     },
     onSuccess: async () => {
       toast.success('Habit erfolgreich erstellt.');
@@ -188,7 +183,7 @@ export function useUpdateHabit() {
         param: { id },
         json: data,
       });
-      return parseApiResponse<{ habit: HabitDto }>(res);
+      return readApi(res);
     },
     onSuccess: async (_res, variables) => {
       if (variables.data.archived === false) {
@@ -215,7 +210,7 @@ export function useDeleteHabit() {
         param: { id },
         query: permanent ? { permanent: 'true' } : {},
       });
-      return parseApiResponse<{ ok: boolean; permanent: boolean }>(res);
+      return readApi(res);
     },
     onSuccess: async (data) => {
       toast.success(data.permanent ? 'Habit endgültig gelöscht.' : 'Habit archiviert.');
@@ -265,7 +260,7 @@ export function useUpsertHabitEntry() {
         param: { id: habitId },
         json: jsonBody,
       });
-      return parseApiResponse<{ entry: NonNullable<HabitTodayDto['todayEntry']> }>(res);
+      return readApi(res);
     },
     onMutate: async (variables) => {
       await qc.cancelQueries({ queryKey: ['habits', 'days'] });
@@ -371,7 +366,7 @@ export function useDeleteHabitEntry() {
         param: { id: habitId },
         query: { date },
       });
-      return parseApiResponse<{ ok: boolean }>(res);
+      return readApi(res);
     },
     onMutate: async (variables) => {
       await qc.cancelQueries({ queryKey: ['habits', 'days'] });
@@ -439,7 +434,7 @@ export function useLogout() {
     mutationFn: async () => {
       assertOnlineForMutation();
       const res = await apiClient.api.auth.logout.$post();
-      return parseApiResponse<{ ok: boolean }>(res);
+      return readApi(res);
     },
     onSuccess: async () => {
       qc.clear();

@@ -1,3 +1,5 @@
+import type { z, ZodType } from 'zod';
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -58,7 +60,11 @@ export async function signPayload<T>(payload: T, secret: string): Promise<string
   return `${encodedPayload}.${encodedSig}`;
 }
 
-export async function verifySignedPayload<T>(token: string, secret: string): Promise<T | null> {
+export async function verifySignedPayload<Schema extends ZodType>(
+  token: string,
+  secret: string,
+  schema: Schema,
+): Promise<z.output<Schema> | null> {
   const dotIndex = token.indexOf('.');
   if (dotIndex <= 0) {
     return null;
@@ -78,7 +84,8 @@ export async function verifySignedPayload<T>(token: string, secret: string): Pro
   }
 
   try {
-    return JSON.parse(decoder.decode(payloadBytes)) as T;
+    const parsed = schema.safeParse(JSON.parse(decoder.decode(payloadBytes)));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

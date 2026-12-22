@@ -1,14 +1,18 @@
-import { hc } from 'hono/client';
+import { DetailedError, hc, parseResponse, type ClientResponse } from 'hono/client';
 import { OFFLINE_MUTATION_ERROR_MESSAGE } from '@shared/pwa';
 import type { AppType } from '@server/index';
 
+const DEFAULT_ERROR_MESSAGE = 'Die Anfrage konnte nicht verarbeitet werden. Bitte versuche es erneut.';
+
 export class ApiError extends Error {
   readonly status: number;
+  readonly data: unknown;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, data: unknown = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -27,24 +31,45 @@ export const apiClient = hc<AppType>('/', {
   },
 });
 
-export async function parseApiResponse<T>(res: Response): Promise<T> {
-  if (res.ok) {
-    return (await res.json()) as T;
-  }
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
 
-  let message = 'Die Anfrage konnte nicht verarbeitet werden. Bitte versuche es erneut.';
+function getErrorMessage(data: unknown, status: number): string {
+  if (isRecord(data) && typeof data.error === 'string' && data.error.trim().length > 0) {
+    return data.error;
+  }
+  if (status === 401) {
+    return 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.';
+  }
+  if (status >= 500) {
+    return 'Der Server ist gerade nicht erreichbar. Bitte versuche es gleich erneut.';
+  }
+  return DEFAULT_ERROR_MESSAGE;
+}
+
+function toApiError(err: DetailedError): ApiError {
+  const status = typeof err.statusCode === 'number' ? err.statusCode : 0;
+  const detail: unknown = err.detail;
+  const data = isRecord(detail) ? detail.data : null;
+  return new ApiError(getErrorMessage(data, status), status, data);
+}
+
+/** Typed success body (inferred from the Hono route); non-2xx responses throw ApiError. */
+export async function readApi<T extends ClientResponse<unknown>>(res: T | Promise<T>) {
   try {
-    const body = (await res.json()) as { error?: string };
-    if (typeof body.error === 'string' && body.error.trim().length > 0) {
-      message = body.error;
+    return await parseResponse(res);
+  } catch (err) {
+    if (err instanceof DetailedError) {
+      throw toApiError(err);
     }
-  } catch {
-    if (res.status === 401) {
-      message = 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.';
-    } else if (res.status >= 500) {
-      message = 'Der Server ist gerade nicht erreichbar. Bitte versuche es gleich erneut.';
-    }
+    throw err;
   }
+}
 
-  throw new ApiError(message, res.status);
+export function getApiErrorCode(err: unknown): string | null {
+  if (err instanceof ApiError && isRecord(err.data) && typeof err.data.code === 'string') {
+    return err.data.code;
+  }
+  return null;
 }

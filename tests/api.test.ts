@@ -1,91 +1,35 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { hc } from 'hono/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { getPlatformProxy, type PlatformProxy } from 'wrangler';
 import { createDb } from '@server/db';
-import { habits, sessions, users } from '@server/db/schema';
+import { habits } from '@server/db/schema';
 import { createApp, type AppType } from '@server/index';
-import { generateRandomToken, sha256Hex } from '@server/lib/crypto';
-import { SESSION_COOKIE_NAME, SESSION_TTL_MS } from '@server/middleware/auth';
 import type { EnvBindings } from '@server/types';
-
-const TEST_ORIGIN = 'http://localhost:5173';
+import {
+  createTestEnv,
+  csrfHeaders,
+  seedUserSession,
+  TEST_ORIGIN,
+  type TestEnv,
+} from './helpers/test-env';
 
 describe('API integration, auth, CSRF, and user isolation', () => {
-  let proxy: PlatformProxy<EnvBindings>;
+  let testEnv: TestEnv;
   let env: EnvBindings;
   const { app } = createApp();
 
   let userACookie = '';
   let userBCookie = '';
 
-  async function seedUserSession(googleSub: string, email: string, name: string): Promise<string> {
-    const db = createDb(env.DB);
-    const now = Date.now();
-    const userId = crypto.randomUUID();
-    await db.insert(users).values({
-      id: userId,
-      googleSub,
-      email,
-      name,
-      avatarUrl: null,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    const rawToken = generateRandomToken(32);
-    const sessionId = await sha256Hex(rawToken);
-    await db.insert(sessions).values({
-      id: sessionId,
-      userId,
-      expiresAt: now + SESSION_TTL_MS,
-      createdAt: now,
-    });
-
-    return `${SESSION_COOKIE_NAME}=${rawToken}`;
-  }
-
   beforeAll(async () => {
-    proxy = await getPlatformProxy<EnvBindings>({
-      configPath: 'wrangler.jsonc',
-      persist: false,
-      remoteBindings: false,
-    });
-
-    env = {
-      ...proxy.env,
-      GOOGLE_CLIENT_ID: 'test-client-id',
-      GOOGLE_CLIENT_SECRET: 'test-client-secret',
-      SESSION_SECRET: 'test-session-secret-at-least-32-chars-long',
-      APP_URL: TEST_ORIGIN,
-    };
-
-    const drizzleDir = path.resolve(process.cwd(), 'drizzle');
-    const migrationFiles = fs
-      .readdirSync(drizzleDir)
-      .filter((name) => name.endsWith('.sql'))
-      .sort();
-
-    for (const fileName of migrationFiles) {
-      const sql = fs.readFileSync(path.join(drizzleDir, fileName), 'utf8');
-      const statements = sql
-        .split('--> statement-breakpoint')
-        .map((s) => s.trim())
-        .filter(Boolean);
-
-      for (const stmt of statements) {
-        await env.DB.prepare(stmt).run();
-      }
-    }
-
-    userACookie = await seedUserSession('sub-user-a', 'alice@example.com', 'Alice');
-    userBCookie = await seedUserSession('sub-user-b', 'bob@example.com', 'Bob');
+    testEnv = await createTestEnv();
+    env = testEnv.env;
+    userACookie = await seedUserSession(env, 'sub-user-a', 'alice@example.com', 'Alice');
+    userBCookie = await seedUserSession(env, 'sub-user-b', 'bob@example.com', 'Bob');
   });
 
   afterAll(async () => {
-    await proxy.dispose();
+    await testEnv.dispose();
   });
 
   it('returns 401 for unauthenticated requests to protected endpoints', async () => {
@@ -127,11 +71,6 @@ describe('API integration, auth, CSRF, and user isolation', () => {
   });
 
   it('creates habits, upserts daily entries, enforces user isolation, and archives/restores', async () => {
-    const csrfHeaders = {
-      Origin: TEST_ORIGIN,
-      'X-Requested-With': 'fetch',
-      'Content-Type': 'application/json',
-    };
 
     // Create habit as User A
     const createRes = await app.request(
@@ -263,7 +202,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
   });
 
   it('preserves Content-Type: application/json alongside X-Requested-With in Hono hc RPC client', async () => {
-    const rpcCookie = await seedUserSession('sub-user-rpc', 'rpc@example.com', 'RPC User');
+    const rpcCookie = await seedUserSession(env, 'sub-user-rpc', 'rpc@example.com', 'RPC User');
 
     const rpcClient = hc<AppType>(TEST_ORIGIN, {
       headers: {
@@ -310,14 +249,9 @@ describe('API integration, auth, CSRF, and user isolation', () => {
   });
 
   it('preserves comments on status-only updates, supports deleting entries, and serves tracked-dates & calendar with user isolation', async () => {
-    const csrfHeaders = {
-      Origin: TEST_ORIGIN,
-      'X-Requested-With': 'fetch',
-      'Content-Type': 'application/json',
-    };
 
-    const cookieA = await seedUserSession('sub-cal-a', 'cal-a@example.com', 'Cal Alice');
-    const cookieB = await seedUserSession('sub-cal-b', 'cal-b@example.com', 'Cal Bob');
+    const cookieA = await seedUserSession(env, 'sub-cal-a', 'cal-a@example.com', 'Cal Alice');
+    const cookieB = await seedUserSession(env, 'sub-cal-b', 'cal-b@example.com', 'Cal Bob');
 
     const createHabitRes = await app.request(
       '/api/habits',
@@ -499,14 +433,9 @@ describe('API integration, auth, CSRF, and user isolation', () => {
   });
 
   it('supports super_fail entries and paginated descending /api/habits/days with user isolation', async () => {
-    const csrfHeaders = {
-      Origin: TEST_ORIGIN,
-      'X-Requested-With': 'fetch',
-      'Content-Type': 'application/json',
-    };
 
-    const cookieA = await seedUserSession('sub-days-a', 'days-a@example.com', 'Days Alice');
-    const cookieB = await seedUserSession('sub-days-b', 'days-b@example.com', 'Days Bob');
+    const cookieA = await seedUserSession(env, 'sub-days-a', 'days-a@example.com', 'Days Alice');
+    const cookieB = await seedUserSession(env, 'sub-days-b', 'days-b@example.com', 'Days Bob');
 
     const createHabitRes = await app.request(
       '/api/habits',
@@ -598,13 +527,8 @@ describe('API integration, auth, CSRF, and user isolation', () => {
   });
 
   it('supports small_counter and large_counter habits, editing habitType, rejecting super_fail, and returning counts across endpoints', async () => {
-    const csrfHeaders = {
-      Origin: TEST_ORIGIN,
-      'X-Requested-With': 'fetch',
-      'Content-Type': 'application/json',
-    };
 
-    const cookie = await seedUserSession('sub-counter', 'counter@example.com', 'Counter User');
+    const cookie = await seedUserSession(env, 'sub-counter', 'counter@example.com', 'Counter User');
 
     // Create small_counter and large_counter habits
     const smallRes = await app.request(
@@ -815,14 +739,8 @@ describe('API integration, auth, CSRF, and user isolation', () => {
   });
 
   it('treats large_counter habits as implicitly fulfilled (0 = success) on /today and /:id/entries until overridden by > 0', async () => {
-    const csrfHeaders = {
-      Origin: TEST_ORIGIN,
-      'X-Requested-With': 'fetch',
-      'Content-Type': 'application/json',
-    };
 
-    const cookie = await seedUserSession(
-      'sub-implicit-lc',
+    const cookie = await seedUserSession(env, 'sub-implicit-lc',
       'implicit-lc@example.com',
       'Implicit LC User',
     );
@@ -999,14 +917,8 @@ describe('API integration, auth, CSRF, and user isolation', () => {
   });
 
   it('treats small_counter habits as implicitly fulfilled (0 = success) and supports comments', async () => {
-    const csrfHeaders = {
-      Origin: TEST_ORIGIN,
-      'X-Requested-With': 'fetch',
-      'Content-Type': 'application/json',
-    };
 
-    const cookie = await seedUserSession(
-      'sub-implicit-sc',
+    const cookie = await seedUserSession(env, 'sub-implicit-sc',
       'implicit-sc@example.com',
       'Implicit SC User',
     );

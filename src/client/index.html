@@ -13,18 +13,7 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <title>Habit Tracker</title>
-    <script>
-      (() => {
-        try {
-          const stored = localStorage.getItem('habit-tracker-theme');
-          const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-          const isDark = stored === 'dark' || (stored !== 'light' && prefersDark);
-          if (isDark) document.documentElement.classList.add('dark');
-          const meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', isDark ? '#080e17' : '#f8fafc');
-        } catch {}
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body class="min-h-screen bg-background text-foreground antialiased selection:bg-primary/20">
     <div id="root"></div>

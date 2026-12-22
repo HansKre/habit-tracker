@@ -32,6 +32,7 @@ async function collectPrecacheFiles(dir: string, baseDir: string): Promise<strin
       relPosix === '/index.html' ||
       relPosix === '/manifest.webmanifest' ||
       relPosix === '/favicon.svg' ||
+      relPosix === '/theme-init.js' ||
       relPosix.startsWith('/icons/') ||
       relPosix.startsWith('/assets/')
     ) {

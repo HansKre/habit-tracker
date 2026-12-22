@@ -4,13 +4,11 @@ import { getCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import { sessions, users } from '../db/schema';
 import { sha256Hex } from '../lib/crypto';
+import { getSessionCookieName } from '../lib/session-cookie';
 import type { AppEnv } from '../types';
 
-export const SESSION_COOKIE_NAME = 'ht_session';
-export const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 Tage
-
 export async function resolveSessionFromCookie(c: Context<AppEnv>) {
-  const rawToken = getCookie(c, SESSION_COOKIE_NAME);
+  const rawToken = getCookie(c, getSessionCookieName(c));
   if (!rawToken) {
     return null;
   }
