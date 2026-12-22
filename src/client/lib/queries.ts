@@ -6,6 +6,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 import {
   MIN_TRACKING_DATE,
@@ -59,6 +60,9 @@ export const queryKeys = {
 };
 
 export async function fetchCurrentUser(): Promise<UserDto | null> {
+  if (await completePendingLogout()) {
+    return null;
+  }
   const res = await apiClient.api.auth.me.$get();
   if (res.status === 401) {
     return null;
@@ -428,20 +432,59 @@ export function useDeleteHabitEntry() {
   });
 }
 
+const PENDING_LOGOUT_KEY = 'habit-tracker-pending-logout';
+
+function setPendingLogout(pending: boolean): void {
+  try {
+    if (pending) {
+      localStorage.setItem(PENDING_LOGOUT_KEY, '1');
+    } else {
+      localStorage.removeItem(PENDING_LOGOUT_KEY);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+function hasPendingLogout(): boolean {
+  try {
+    return localStorage.getItem(PENDING_LOGOUT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+async function postLogout(): Promise<void> {
+  await readApi(apiClient.api.auth.logout.$post());
+  setPendingLogout(false);
+}
+
+/** Finishes a logout that was started offline before the session is trusted again. */
+async function completePendingLogout(): Promise<boolean> {
+  if (!hasPendingLogout()) {
+    return false;
+  }
+  try {
+    await postLogout();
+  } catch {
+    // Still offline: stay logged out locally and retry on the next check.
+  }
+  return true;
+}
+
 export function useLogout() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   return useMutation({
     mutationFn: async () => {
-      assertOnlineForMutation();
-      const res = await apiClient.api.auth.logout.$post();
-      return readApi(res);
+      // Always wipe local data, even offline; the server session is ended later if needed.
+      setPendingLogout(true);
+      await postLogout();
     },
-    onSuccess: async () => {
+    onSettled: async () => {
       qc.clear();
       await clearPwaUserCaches();
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Abmeldung fehlgeschlagen.');
+      await navigate({ to: '/login' });
     },
   });
 }

@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import { motion } from 'framer-motion';
 import { CheckCircle2, Flame, ShieldCheck, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -101,6 +102,12 @@ export function LoginPage() {
                 Mit Google anmelden
               </a>
             </Button>
+
+            <p className="text-center text-xs text-muted-foreground">
+              <Link to="/privacy" className="underline underline-offset-2 hover:text-foreground">
+                Datenschutzhinweise
+              </Link>
+            </p>
           </CardContent>
         </Card>
       </motion.div>

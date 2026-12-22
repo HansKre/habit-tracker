@@ -2,7 +2,7 @@ import { type ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { BarChart3, CalendarCheck2, CheckSquare, Moon, Settings, Sun } from 'lucide-react';
 import type { UserDto } from '@shared/schemas';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { UserAvatar } from '@/components/UserAvatar';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/lib/theme';
@@ -23,12 +23,6 @@ export function AppShell({ user, children }: AppShellProps) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { resolvedTheme, setTheme } = useTheme();
 
-  const initials = user.name
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('');
 
   return (
     <div className="min-h-screen bg-background pb-[calc(5rem+env(safe-area-inset-bottom))] sm:pb-8">
@@ -85,10 +79,7 @@ export function AppShell({ user, children }: AppShellProps) {
               className="flex items-center gap-2 rounded-full p-0.5 transition-opacity hover:opacity-85"
               title={`${user.name} (${user.email})`}
             >
-              <Avatar className="h-8 w-8">
-                {user.avatarUrl ? <AvatarImage src={user.avatarUrl} alt={user.name} /> : null}
-                <AvatarFallback>{initials || 'HT'}</AvatarFallback>
-              </Avatar>
+              <UserAvatar user={user} className="h-8 w-8" />
             </Link>
           </div>
         </div>

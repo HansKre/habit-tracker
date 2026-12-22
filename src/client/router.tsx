@@ -15,6 +15,7 @@ import { useCurrentUser } from '@/lib/queries';
 const LoginPage = lazyRouteComponent(() => import('@/pages/LoginPage'), 'LoginPage');
 const TodayPage = lazyRouteComponent(() => import('@/pages/TodayPage'), 'TodayPage');
 const HistoryPage = lazyRouteComponent(() => import('@/pages/HistoryPage'), 'HistoryPage');
+const PrivacyPage = lazyRouteComponent(() => import('@/pages/PrivacyPage'), 'PrivacyPage');
 const SettingsPage = lazyRouteComponent(() => import('@/pages/SettingsPage'), 'SettingsPage');
 
 function LoadingScreen() {
@@ -126,7 +127,23 @@ const settingsRoute = createRoute({
   component: () => <ProtectedShell>{(user) => <SettingsPage user={user} />}</ProtectedShell>,
 });
 
-const routeTree = rootRoute.addChildren([loginRoute, todayRoute, historyRoute, settingsRoute]);
+const privacyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/privacy',
+  component: () => (
+    <Suspense fallback={<LoadingScreen />}>
+      <PrivacyPage />
+    </Suspense>
+  ),
+});
+
+const routeTree = rootRoute.addChildren([
+  loginRoute,
+  todayRoute,
+  historyRoute,
+  settingsRoute,
+  privacyRoute,
+]);
 
 export const router = createRouter({
   routeTree,

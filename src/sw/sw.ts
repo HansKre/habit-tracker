@@ -11,6 +11,14 @@ declare const __PRECACHE_URLS__: string[];
 
 const sw = self as unknown as ServiceWorkerGlobalScope;
 
+/** Bumped on CLEAR_USER_CACHE so in-flight API reads cannot refill a cleared cache. */
+let userCacheGeneration = 0;
+
+async function clearUserCache(): Promise<void> {
+  userCacheGeneration += 1;
+  await caches.delete(API_CACHE_NAME);
+}
+
 function toCleanResponse(response: Response): Response {
   if (!response.redirected) {
     return response;
@@ -62,7 +70,7 @@ sw.addEventListener('message', (event) => {
   }
 
   if (data.type === 'CLEAR_USER_CACHE') {
-    event.waitUntil(caches.delete(API_CACHE_NAME));
+    event.waitUntil(clearUserCache());
   }
 });
 
@@ -119,15 +127,19 @@ async function handleRevalidateStatic(
 }
 
 async function handleApiRead(request: Request): Promise<Response> {
+  const generation = userCacheGeneration;
   try {
     const response = await fetch(request);
     if (response.status === 401) {
-      await caches.delete(API_CACHE_NAME);
+      await clearUserCache();
       return response;
     }
-    if (response.ok) {
+    if (response.ok && generation === userCacheGeneration) {
       const cache = await caches.open(API_CACHE_NAME);
-      await cache.put(request, response.clone());
+      // Re-check: a clear may have happened while the cache was opening.
+      if (generation === userCacheGeneration) {
+        await cache.put(request, response.clone());
+      }
     }
     return response;
   } catch {

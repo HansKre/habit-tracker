@@ -1,4 +1,3 @@
-import { useNavigate } from '@tanstack/react-router';
 import {
   ArchiveRestore,
   CheckCircle2,
@@ -14,8 +13,11 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import type { UserDto } from '@shared/schemas';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import type { HabitDto, UserDto } from '@shared/schemas';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { UserAvatar } from '@/components/UserAvatar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
@@ -27,7 +29,6 @@ import { useTheme, type ThemeMode } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
 export function SettingsPage({ user }: { user: UserDto }) {
-  const navigate = useNavigate();
   const { theme, setTheme } = useTheme();
   const {
     isOnline,
@@ -44,21 +45,18 @@ export function SettingsPage({ user }: { user: UserDto }) {
   const deleteHabit = useDeleteHabit();
 
   const archivedHabits = archivedQuery.data?.habits ?? [];
-  const initials = user.name
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('');
+  const [habitToDelete, setHabitToDelete] = useState<HabitDto | null>(null);
 
-  async function handleLogout() {
-    try {
-      await logout.mutateAsync();
-      await navigate({ to: '/login' });
-    } catch {
-      // Fehler-Toast wird über onError in der Mutation angezeigt
+  function confirmPermanentDelete() {
+    if (!habitToDelete) {
+      return;
     }
+    deleteHabit.mutate(
+      { id: habitToDelete.id, permanent: true },
+      { onSettled: () => setHabitToDelete(null) },
+    );
   }
+
 
   return (
     <div className="space-y-6">
@@ -75,10 +73,7 @@ export function SettingsPage({ user }: { user: UserDto }) {
         <CardContent className="space-y-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4">
-              <Avatar className="h-14 w-14">
-                {user.avatarUrl ? <AvatarImage src={user.avatarUrl} alt={user.name} /> : null}
-                <AvatarFallback className="text-base">{initials || 'HT'}</AvatarFallback>
-              </Avatar>
+              <UserAvatar user={user} className="h-14 w-14" fallbackClassName="text-base" />
               <div className="min-w-0">
                 <p className="truncate text-base font-semibold">{user.name}</p>
                 <p className="truncate text-sm text-muted-foreground">{user.email}</p>
@@ -87,7 +82,7 @@ export function SettingsPage({ user }: { user: UserDto }) {
 
             <Button
               variant="outline"
-              onClick={handleLogout}
+              onClick={() => logout.mutate()}
               disabled={logout.isPending}
               className="w-full sm:w-auto"
             >
@@ -261,7 +256,7 @@ export function SettingsPage({ user }: { user: UserDto }) {
                           variant="ghost"
                           className="text-destructive hover:text-destructive"
                           disabled={deleteHabit.isPending}
-                          onClick={() => deleteHabit.mutate({ id: habit.id, permanent: true })}
+                          onClick={() => setHabitToDelete(habit)}
                           aria-label={`${habit.name} endgültig löschen`}
                         >
                           <Trash2 className="h-4 w-4" />
@@ -275,6 +270,39 @@ export function SettingsPage({ user }: { user: UserDto }) {
           )}
         </CardContent>
       </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Datenschutz</CardTitle>
+          <CardDescription>
+            Welche Daten gespeichert werden und wie lokale Daten gelöscht werden.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/privacy">Datenschutzhinweise lesen</Link>
+          </Button>
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={habitToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setHabitToDelete(null);
+          }
+        }}
+        title="Habit endgültig löschen?"
+        description={
+          <p>
+            „{habitToDelete?.name}“ und die gesamte Historie werden dauerhaft gelöscht. Das kann
+            nicht rückgängig gemacht werden.
+          </p>
+        }
+        confirmLabel="Endgültig löschen"
+        destructive
+        pending={deleteHabit.isPending}
+        onConfirm={confirmPermanentDelete}
+      />
     </div>
   );
 }
