@@ -30,7 +30,8 @@ export const HABIT_COLORS = [
 
 export type HabitColor = (typeof HABIT_COLORS)[number];
 
-export const MIN_TRACKING_DATE = '2026-01-01';
+export const MIN_TRACKING_YEAR = 2026;
+export const MIN_TRACKING_DATE = `${MIN_TRACKING_YEAR}-01-01`;
 
 export const ENTRY_STATUSES = ['success', 'missed', 'super_fail'] as const;
 export type EntryStatus = (typeof ENTRY_STATUSES)[number];
@@ -106,12 +107,16 @@ export const updateHabitSchema = z
     color: habitColorSchema.optional(),
     habitType: habitTypeSchema.optional(),
     archived: z.boolean().optional(),
+    /** Required when changing habitType of a habit that already has entries. */
+    convertEntries: z.boolean().optional(),
   })
-  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+  .refine(({ convertEntries: _convert, ...fields }) => Object.values(fields).some((value) => value !== undefined), {
     message: 'Mindestens ein Feld muss aktualisiert werden.',
   });
 
 export type UpdateHabitInput = z.input<typeof updateHabitSchema>;
+
+export const HABIT_TYPE_CHANGE_REQUIRES_CONVERSION = 'HABIT_TYPE_CHANGE_REQUIRES_CONVERSION';
 
 export const upsertEntrySchema = z.object({
   date: dateStringSchema,
@@ -136,30 +141,14 @@ export const deleteEntryQuerySchema = z.object({
   date: dateStringSchema,
 });
 
-export const todayQuerySchema = z.object({
-  date: dateStringSchema.optional(),
-});
-
-export const trackedDatesQuerySchema = z
-  .object({
-    from: dateStringSchema,
-    to: dateStringSchema,
-  })
-  .refine((d) => d.from <= d.to, 'Das Startdatum darf nicht nach dem Enddatum liegen.');
-
 export const calendarQuerySchema = z.object({
-  year: z.coerce.number().int().min(2026).max(2100).optional(),
+  year: z.coerce.number().int().min(MIN_TRACKING_YEAR).max(2100).optional(),
 });
 
 export const daysFeedQuerySchema = z.object({
   cursor: dateStringSchema.optional(),
   limit: z.coerce.number().int().min(1).max(60).default(14),
   minDate: dateStringSchema.optional(),
-});
-
-export const entriesQuerySchema = z.object({
-  days: z.coerce.number().int().min(7).max(90).default(30),
-  date: dateStringSchema.optional(),
 });
 
 export interface UserDto {
@@ -191,46 +180,6 @@ export interface HabitEntryDto {
   note: string | null;
   createdAt: number;
   updatedAt: number;
-}
-
-export interface HabitTodayDto extends HabitDto {
-  todayEntry: HabitEntryDto | null;
-  currentStreak: number;
-}
-
-export interface HabitDayCellDto {
-  date: string;
-  status: EntryStatus | 'open';
-  count: number | null;
-  note: string | null;
-}
-
-export interface HabitStatsDto {
-  currentStreak: number;
-  longestStreak: number;
-  successRate30Days: number;
-  completedDays30: number;
-  missedDays30: number;
-  trackedWindowDays: number;
-}
-
-export interface HabitHistoryDto {
-  habit: HabitDto;
-  days: HabitDayCellDto[];
-  stats: HabitStatsDto;
-}
-
-export interface TrackedDateSummaryDto {
-  total: number;
-  success: number;
-  missed: number;
-  superFail: number;
-}
-
-export interface TrackedDatesResponseDto {
-  from: string;
-  to: string;
-  countsByDate: Record<string, TrackedDateSummaryDto>;
 }
 
 export interface CalendarEntryDto {

@@ -3,14 +3,7 @@ import { motion } from 'framer-motion';
 import { CheckCircle2, Flame, ShieldCheck, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-
-const ERROR_MESSAGES: Record<string, string> = {
-  oauth_cancelled: 'Die Anmeldung bei Google wurde abgebrochen.',
-  oauth_state: 'Die Anmeldeanfrage ist abgelaufen oder ungültig. Bitte versuche es erneut.',
-  oauth_exchange: 'Die Anmeldung konnte nicht abgeschlossen werden. Bitte versuche es erneut.',
-  oauth_profile: 'Dein Google-Profil konnte nicht bestätigt werden.',
-  server_config: 'Die Anmeldung ist serverseitig noch nicht vollständig konfiguriert.',
-};
+import { getLoginErrorMessage } from '@/lib/login-errors';
 
 function GoogleMark() {
   return (
@@ -38,7 +31,7 @@ function GoogleMark() {
 export function LoginPage() {
   const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
   const errorCode = params.get('error');
-  const errorMessage = errorCode ? ERROR_MESSAGES[errorCode] ?? 'Anmeldung fehlgeschlagen.' : null;
+  const errorMessage = errorCode ? getLoginErrorMessage(errorCode) : null;
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 py-12">

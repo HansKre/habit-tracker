@@ -1,7 +1,9 @@
 import {
   QueryClient,
+  queryOptions,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type InfiniteData,
@@ -15,10 +17,11 @@ import {
   type EntryStatus,
   type UpdateHabitInput,
   type UserDto,
+  type YearCalendarResponseDto,
 } from '@shared/schemas';
-import { formatLocalDateKey } from '@shared/stats';
 import { formatGermanNumber } from './habit-meta';
 import { apiClient, ApiError, assertOnlineForMutation, readApi } from './api';
+import { isTypeChangeConversionError } from './habit-type-change';
 import { clearPwaUserCaches } from './pwa';
 
 export const queryClient = new QueryClient({
@@ -50,12 +53,8 @@ export const queryClient = new QueryClient({
 
 export const queryKeys = {
   me: ['auth', 'me'] as const,
-  today: (date: string) => ['habits', 'today', date] as const,
   daysFeed: (startDate: string, limit = 14) => ['habits', 'days', startDate, limit] as const,
   habits: (archived: boolean) => ['habits', 'list', { archived }] as const,
-  history: (habitId: string, date: string, days = 30) =>
-    ['habits', 'history', habitId, date, days] as const,
-  trackedDates: (from: string, to: string) => ['habits', 'tracked-dates', from, to] as const,
   calendar: (year: number) => ['habits', 'calendar', year] as const,
 };
 
@@ -76,18 +75,6 @@ export function useCurrentUser() {
     queryKey: queryKeys.me,
     queryFn: fetchCurrentUser,
     staleTime: 60_000,
-  });
-}
-
-export function useTodayHabits(date: string = formatLocalDateKey()) {
-  return useQuery({
-    queryKey: queryKeys.today(date),
-    queryFn: async () => {
-      const res = await apiClient.api.habits.today.$get({
-        query: { date },
-      });
-      return readApi(res);
-    },
   });
 }
 
@@ -121,40 +108,47 @@ export function useHabitsList(archived = false) {
   });
 }
 
-export function useHabitHistory(habitId: string, date: string = formatLocalDateKey(), days = 30) {
-  return useQuery({
-    queryKey: queryKeys.history(habitId, date, days),
-    queryFn: async () => {
-      const res = await apiClient.api.habits[':id'].entries.$get({
-        param: { id: habitId },
-        query: { date, days: String(days) },
-      });
-      return readApi(res);
-    },
-  });
-}
-
-export function useTrackedDates(from: string, to: string) {
-  return useQuery({
-    queryKey: queryKeys.trackedDates(from, to),
-    queryFn: async () => {
-      const res = await apiClient.api.habits['tracked-dates'].$get({
-        query: { from, to },
-      });
-      return readApi(res);
-    },
+function calendarQueryOptions(year: number) {
+  return queryOptions({
+    queryKey: queryKeys.calendar(year),
+    queryFn: async () => readApi(apiClient.api.habits.calendar.$get({ query: { year: String(year) } })),
   });
 }
 
 export function useYearCalendar(year: number) {
-  return useQuery({
-    queryKey: queryKeys.calendar(year),
-    queryFn: async () => {
-      const res = await apiClient.api.habits.calendar.$get({
-        query: { year: String(year) },
-      });
-      return readApi(res);
-    },
+  return useQuery(calendarQueryOptions(year));
+}
+
+type CalendarData = YearCalendarResponseDto;
+
+type MergedCalendar = {
+  habits: CalendarData['habits'];
+  entriesByDate: CalendarData['entriesByDate'];
+  isComplete: boolean;
+};
+
+function mergeCalendars(results: ReadonlyArray<{ data?: CalendarData }>): MergedCalendar {
+  const habitsById = new Map<string, CalendarData['habits'][number]>();
+  const entriesByDate: CalendarData['entriesByDate'] = {};
+  let isComplete = true;
+  for (const result of results) {
+    if (!result.data) {
+      isComplete = false;
+      continue;
+    }
+    for (const habit of result.data.habits) {
+      habitsById.set(habit.id, habit);
+    }
+    Object.assign(entriesByDate, result.data.entriesByDate);
+  }
+  return { habits: [...habitsById.values()], entriesByDate, isComplete };
+}
+
+/** Calendar data of several years merged, e.g. for streaks that cross New Year. */
+export function useMergedCalendars(years: readonly number[]): MergedCalendar {
+  return useQueries({
+    queries: years.map((year) => calendarQueryOptions(year)),
+    combine: mergeCalendars,
   });
 }
 
@@ -200,6 +194,9 @@ export function useUpdateHabit() {
       await qc.invalidateQueries({ queryKey: ['habits'] });
     },
     onError: (err) => {
+      if (isTypeChangeConversionError(err)) {
+        return; // Handled by the confirmation dialog in HabitFormDialog.
+      }
       toast.error(err instanceof Error ? err.message : 'Habit konnte nicht aktualisiert werden.');
     },
   });
@@ -208,16 +205,15 @@ export function useUpdateHabit() {
 export function useDeleteHabit() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, permanent = false }: { id: string; permanent?: boolean }) => {
+    mutationFn: async ({ id }: { id: string }) => {
       assertOnlineForMutation();
       const res = await apiClient.api.habits[':id'].$delete({
         param: { id },
-        query: permanent ? { permanent: 'true' } : {},
       });
       return readApi(res);
     },
-    onSuccess: async (data) => {
-      toast.success(data.permanent ? 'Habit endgültig gelöscht.' : 'Habit archiviert.');
+    onSuccess: async () => {
+      toast.success('Habit endgültig gelöscht.');
       await qc.invalidateQueries({ queryKey: ['habits'] });
     },
     onError: (err) => {
@@ -345,12 +341,9 @@ export function useUpsertHabitEntry() {
         toast('Als nicht erfolgreich gespeichert.');
       }
     },
-    onSettled: async (_data, _error, variables) => {
+    onSettled: async () => {
       const invalidations: Array<Promise<void>> = [
-        qc.invalidateQueries({ queryKey: queryKeys.today(variables.date) }),
-        qc.invalidateQueries({ queryKey: ['habits', 'tracked-dates'] }),
         qc.invalidateQueries({ queryKey: ['habits', 'calendar'] }),
-        qc.invalidateQueries({ queryKey: ['habits', 'history', variables.habitId] }),
       ];
       if (qc.isMutating({ mutationKey: ['habit-entry'] }) <= 1) {
         invalidations.push(qc.invalidateQueries({ queryKey: ['habits', 'days'] }));
@@ -417,12 +410,9 @@ export function useDeleteHabitEntry() {
     onSuccess: () => {
       toast('Eintrag zurückgesetzt.');
     },
-    onSettled: async (_data, _error, variables) => {
+    onSettled: async () => {
       const invalidations: Array<Promise<void>> = [
-        qc.invalidateQueries({ queryKey: queryKeys.today(variables.date) }),
-        qc.invalidateQueries({ queryKey: ['habits', 'tracked-dates'] }),
         qc.invalidateQueries({ queryKey: ['habits', 'calendar'] }),
-        qc.invalidateQueries({ queryKey: ['habits', 'history', variables.habitId] }),
       ];
       if (qc.isMutating({ mutationKey: ['habit-entry'] }) <= 1) {
         invalidations.push(qc.invalidateQueries({ queryKey: ['habits', 'days'] }));

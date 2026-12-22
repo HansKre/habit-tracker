@@ -1,8 +1,5 @@
-import { eq } from 'drizzle-orm';
 import { hc } from 'hono/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createDb } from '@server/db';
-import { habits } from '@server/db/schema';
 import { createApp, type AppType } from '@server/index';
 import type { EnvBindings } from '@server/types';
 import {
@@ -36,7 +33,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     const meRes = await app.request('/api/auth/me', {}, env);
     expect(meRes.status).toBe(401);
 
-    const habitsRes = await app.request('/api/habits/today', {}, env);
+    const habitsRes = await app.request('/api/habits/days', {}, env);
     expect(habitsRes.status).toBe(401);
   });
 
@@ -116,27 +113,28 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     const entry2Body = (await entry2Res.json()) as { entry: { status: string } };
     expect(entry2Body.entry.status).toBe('missed');
 
-    // Verify today endpoint returns updated status and only 1 entry
-    const todayRes = await app.request(
-      '/api/habits/today?date=2026-11-23',
+    // Verify days feed returns updated status and only 1 habit
+    const feedRes = await app.request(
+      '/api/habits/days?cursor=2026-11-23&limit=1',
       { headers: { Cookie: userACookie } },
       env,
     );
-    expect(todayRes.status).toBe(200);
-    const todayBody = (await todayRes.json()) as {
-      habits: Array<{ id: string; todayEntry: { status: string } | null }>;
+    expect(feedRes.status).toBe(200);
+    const feedBody = (await feedRes.json()) as {
+      habits: Array<{ id: string }>;
+      days: Array<{ date: string; entries: Record<string, { status: string }> }>;
     };
-    expect(todayBody.habits).toHaveLength(1);
-    expect(todayBody.habits[0]?.todayEntry?.status).toBe('missed');
+    expect(feedBody.habits).toHaveLength(1);
+    expect(feedBody.days[0]?.entries[habitId]?.status).toBe('missed');
 
     // User B must NOT be able to read, patch, delete, or mutate User A's habit
-    const bTodayRes = await app.request(
-      '/api/habits/today?date=2026-11-23',
+    const bFeedRes = await app.request(
+      '/api/habits/days?cursor=2026-11-23&limit=1',
       { headers: { Cookie: userBCookie } },
       env,
     );
-    const bTodayBody = (await bTodayRes.json()) as { habits: unknown[] };
-    expect(bTodayBody.habits).toHaveLength(0);
+    const bFeedBody = (await bFeedRes.json()) as { habits: unknown[] };
+    expect(bFeedBody.habits).toHaveLength(0);
 
     const bPatchRes = await app.request(
       `/api/habits/${habitId}`,
@@ -151,17 +149,29 @@ describe('API integration, auth, CSRF, and user isolation', () => {
 
     const bEntriesRes = await app.request(
       `/api/habits/${habitId}/entries`,
-      { headers: { Cookie: userBCookie } },
+      {
+        method: 'POST',
+        headers: { ...csrfHeaders, Cookie: userBCookie },
+        body: JSON.stringify({ date: '2026-11-23', status: 'success' }),
+      },
       env,
     );
     expect(bEntriesRes.status).toBe(404);
+
+    const bDeleteRes = await app.request(
+      `/api/habits/${habitId}`,
+      { method: 'DELETE', headers: { ...csrfHeaders, Cookie: userBCookie } },
+      env,
+    );
+    expect(bDeleteRes.status).toBe(404);
 
     // Archive and restore as User A
     const archiveRes = await app.request(
       `/api/habits/${habitId}`,
       {
-        method: 'DELETE',
+        method: 'PATCH',
         headers: { ...csrfHeaders, Cookie: userACookie },
+        body: JSON.stringify({ archived: true }),
       },
       env,
     );
@@ -248,7 +258,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     expect(entryRes.status).toBe(200);
   });
 
-  it('preserves comments on status-only updates, supports deleting entries, and serves tracked-dates & calendar with user isolation', async () => {
+  it('preserves comments on status-only updates, supports deleting entries, and serves calendar with user isolation', async () => {
 
     const cookieA = await seedUserSession(env, 'sub-cal-a', 'cal-a@example.com', 'Cal Alice');
     const cookieB = await seedUserSession(env, 'sub-cal-b', 'cal-b@example.com', 'Cal Bob');
@@ -335,39 +345,6 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     const clearNoteBody = (await clearNoteRes.json()) as { entry: { note: string | null } };
     expect(clearNoteBody.entry.note).toBeNull();
 
-    // Check tracked-dates for User A and isolation for User B
-    const trackedARes = await app.request(
-      '/api/habits/tracked-dates?from=2026-01-01&to=2026-12-31',
-      { headers: { Cookie: cookieA } },
-      env,
-    );
-    expect(trackedARes.status).toBe(200);
-    const trackedA = (await trackedARes.json()) as {
-      countsByDate: Record<string, { total: number; success: number; missed: number }>;
-    };
-    expect(trackedA.countsByDate['2026-01-15']).toEqual({
-      total: 1,
-      success: 1,
-      missed: 0,
-      superFail: 0,
-    });
-    expect(trackedA.countsByDate['2026-02-01']).toEqual({
-      total: 1,
-      success: 1,
-      missed: 0,
-      superFail: 0,
-    });
-
-    const trackedBRes = await app.request(
-      '/api/habits/tracked-dates?from=2026-01-01&to=2026-12-31',
-      { headers: { Cookie: cookieB } },
-      env,
-    );
-    const trackedB = (await trackedBRes.json()) as {
-      countsByDate: Record<string, unknown>;
-    };
-    expect(Object.keys(trackedB.countsByDate)).toHaveLength(0);
-
     // Check calendar endpoint for User A and isolation for User B
     const calARes = await app.request(
       '/api/habits/calendar?year=2026',
@@ -382,6 +359,9 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     };
     expect(calA.year).toBe(2026);
     expect(calA.habits).toHaveLength(1);
+    expect(calA.entriesByDate['2026-01-15']).toEqual([
+      { habitId: habit.id, status: 'success', count: null, note: null },
+    ]);
     expect(calA.entriesByDate['2026-02-01']).toEqual([
       { habitId: habit.id, status: 'success', count: null, note: 'Super Tempo' },
     ]);
@@ -420,16 +400,16 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     );
     expect(deleteARes.status).toBe(200);
 
-    const trackedAfterDeleteRes = await app.request(
-      '/api/habits/tracked-dates?from=2026-01-01&to=2026-12-31',
+    const calAfterDeleteRes = await app.request(
+      '/api/habits/calendar?year=2026',
       { headers: { Cookie: cookieA } },
       env,
     );
-    const trackedAfterDelete = (await trackedAfterDeleteRes.json()) as {
-      countsByDate: Record<string, unknown>;
+    const calAfterDelete = (await calAfterDeleteRes.json()) as {
+      entriesByDate: Record<string, unknown>;
     };
-    expect(trackedAfterDelete.countsByDate['2026-01-15']).toBeUndefined();
-    expect(trackedAfterDelete.countsByDate['2026-02-01']).toBeDefined();
+    expect(calAfterDelete.entriesByDate['2026-01-15']).toBeUndefined();
+    expect(calAfterDelete.entriesByDate['2026-02-01']).toBeDefined();
   });
 
   it('supports super_fail entries and paginated descending /api/habits/days with user isolation', async () => {
@@ -655,7 +635,7 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     );
     expect(largeZeroRes.status).toBe(200);
 
-    // Verify counts returned on /days, /today, /calendar, and /:id/entries
+    // Verify counts returned on /days and /calendar
     const daysRes = await app.request(
       '/api/habits/days?cursor=2026-04-02&limit=2&minDate=2026-04-01',
       { headers: { Cookie: cookie } },
@@ -673,18 +653,6 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     expect(daysBody.days[0]?.entries[largeCreated.habit.id]?.count).toBe(350);
     expect(daysBody.days[1]?.entries[smallCreated.habit.id]?.count).toBe(0);
 
-    const todayRes = await app.request(
-      '/api/habits/today?date=2026-04-02',
-      { headers: { Cookie: cookie } },
-      env,
-    );
-    expect(todayRes.status).toBe(200);
-    const todayBody = (await todayRes.json()) as {
-      habits: Array<{ id: string; todayEntry: { count: number | null } | null }>;
-    };
-    expect(todayBody.habits.find((h) => h.id === smallCreated.habit.id)?.todayEntry?.count).toBe(3);
-    expect(todayBody.habits.find((h) => h.id === largeCreated.habit.id)?.todayEntry?.count).toBe(350);
-
     const calRes = await app.request(
       '/api/habits/calendar?year=2026',
       { headers: { Cookie: cookie } },
@@ -701,17 +669,6 @@ describe('API integration, auth, CSRF, and user isolation', () => {
     expect(
       calBody.entriesByDate['2026-04-02']?.find((e) => e.habitId === largeCreated.habit.id)?.count,
     ).toBe(350);
-
-    const entriesRes = await app.request(
-      `/api/habits/${smallCreated.habit.id}/entries?date=2026-04-02&days=7`,
-      { headers: { Cookie: cookie } },
-      env,
-    );
-    expect(entriesRes.status).toBe(200);
-    const entriesBody = (await entriesRes.json()) as {
-      days: Array<{ date: string; count: number | null }>;
-    };
-    expect(entriesBody.days.find((d) => d.date === '2026-04-02')?.count).toBe(3);
 
     // Edit habitType via PATCH and delete counter entry
     const patchTypeRes = await app.request(
@@ -736,331 +693,5 @@ describe('API integration, auth, CSRF, and user isolation', () => {
       env,
     );
     expect(delEntryRes.status).toBe(200);
-  });
-
-  it('treats large_counter habits as implicitly fulfilled (0 = success) on /today and /:id/entries until overridden by > 0', async () => {
-
-    const cookie = await seedUserSession(env, 'sub-implicit-lc',
-      'implicit-lc@example.com',
-      'Implicit LC User',
-    );
-
-    const createRes = await app.request(
-      '/api/habits',
-      {
-        method: 'POST',
-        headers: { ...csrfHeaders, Cookie: cookie },
-        body: JSON.stringify({
-          name: 'Zucker-Kalorien',
-          icon: 'heart',
-          color: 'emerald',
-          habitType: 'large_counter',
-        }),
-      },
-      env,
-    );
-    expect(createRes.status).toBe(201);
-    const { habit } = (await createRes.json()) as { habit: { id: string } };
-
-    // Set createdAt to 2026-06-01T10:00:00Z; implicit success still applies from MIN_TRACKING_DATE (2026-01-01)
-    const db = createDb(env.DB);
-    const createdAtMs = Date.UTC(2026, 5, 1, 10, 0, 0);
-    await db.update(habits).set({ createdAt: createdAtMs }).where(eq(habits.id, habit.id));
-
-    // Even before createdAt, /today on 2026-01-04 should treat 2026-01-01..2026-01-04 as success (count 0) with streak 4
-    const todayRes = await app.request(
-      '/api/habits/today?date=2026-01-04',
-      { headers: { Cookie: cookie } },
-      env,
-    );
-    expect(todayRes.status).toBe(200);
-    const todayBody = (await todayRes.json()) as {
-      habits: Array<{
-        id: string;
-        currentStreak: number;
-        todayEntry: { status: string; count: number | null } | null;
-      }>;
-    };
-    const lcToday = todayBody.habits.find((h) => h.id === habit.id);
-    expect(lcToday?.todayEntry?.status).toBe('success');
-    expect(lcToday?.todayEntry?.count).toBe(0);
-    expect(lcToday?.currentStreak).toBe(4);
-
-    // /:id/entries should also treat 2026-01-01..2026-01-04 as success (count 0) while 2025-12-31 remains open
-    const entriesRes = await app.request(
-      `/api/habits/${habit.id}/entries?date=2026-01-04&days=7`,
-      { headers: { Cookie: cookie } },
-      env,
-    );
-    expect(entriesRes.status).toBe(200);
-    const entriesBody = (await entriesRes.json()) as {
-      days: Array<{ date: string; status: string; count: number | null }>;
-      stats: {
-        currentStreak: number;
-        longestStreak: number;
-        completedDays30: number;
-        successRate30Days: number;
-      };
-    };
-    expect(entriesBody.stats.currentStreak).toBe(4);
-    expect(entriesBody.stats.longestStreak).toBe(4);
-    expect(entriesBody.stats.completedDays30).toBe(4);
-    expect(entriesBody.stats.successRate30Days).toBe(100);
-    expect(entriesBody.days.find((d) => d.date === '2026-01-04')?.status).toBe('success');
-    expect(entriesBody.days.find((d) => d.date === '2026-01-04')?.count).toBe(0);
-    expect(entriesBody.days.find((d) => d.date === '2025-12-31')?.status).toBe('open');
-
-    // Also verify dates immediately before createdAt (e.g. 2026-05-31) are success (count 0)
-    const juneEntriesRes = await app.request(
-      `/api/habits/${habit.id}/entries?date=2026-06-04&days=7`,
-      { headers: { Cookie: cookie } },
-      env,
-    );
-    expect(juneEntriesRes.status).toBe(200);
-    const juneEntriesBody = (await juneEntriesRes.json()) as typeof entriesBody;
-    expect(juneEntriesBody.days.find((d) => d.date === '2026-05-31')?.status).toBe('success');
-    expect(juneEntriesBody.days.find((d) => d.date === '2026-05-31')?.count).toBe(0);
-
-    // Posting 350 on 2026-01-04 overrides to missed and breaks currentStreak to 0
-    const failRes = await app.request(
-      `/api/habits/${habit.id}/entries`,
-      {
-        method: 'POST',
-        headers: { ...csrfHeaders, Cookie: cookie },
-        body: JSON.stringify({ date: '2026-01-04', status: 'missed', count: 350 }),
-      },
-      env,
-    );
-    expect(failRes.status).toBe(200);
-
-    const todayAfterFailRes = await app.request(
-      '/api/habits/today?date=2026-01-04',
-      { headers: { Cookie: cookie } },
-      env,
-    );
-    const todayAfterFail = (await todayAfterFailRes.json()) as typeof todayBody;
-    const lcAfterFail = todayAfterFail.habits.find((h) => h.id === habit.id);
-    expect(lcAfterFail?.todayEntry?.status).toBe('missed');
-    expect(lcAfterFail?.todayEntry?.count).toBe(350);
-    expect(lcAfterFail?.currentStreak).toBe(0);
-
-    // Deleting the fail entry restores implicit 0 success and streak 4
-    const deleteFailRes = await app.request(
-      `/api/habits/${habit.id}/entries?date=2026-01-04`,
-      {
-        method: 'DELETE',
-        headers: { ...csrfHeaders, Cookie: cookie },
-      },
-      env,
-    );
-    expect(deleteFailRes.status).toBe(200);
-
-    const todayRestoredRes = await app.request(
-      '/api/habits/today?date=2026-01-04',
-      { headers: { Cookie: cookie } },
-      env,
-    );
-    const todayRestored = (await todayRestoredRes.json()) as typeof todayBody;
-    const lcRestored = todayRestored.habits.find((h) => h.id === habit.id);
-    expect(lcRestored?.todayEntry?.status).toBe('success');
-    expect(lcRestored?.todayEntry?.count).toBe(0);
-    expect(lcRestored?.currentStreak).toBe(4);
-
-    // Adding a comment on an untouched implicit-0 large_counter day saves status=success, count=0, note
-    const lcNoteRes = await app.request(
-      `/api/habits/${habit.id}/entries`,
-      {
-        method: 'POST',
-        headers: { ...csrfHeaders, Cookie: cookie },
-        body: JSON.stringify({
-          date: '2026-01-03',
-          status: 'success',
-          count: 0,
-          note: 'Kein extra Zucker heute',
-        }),
-      },
-      env,
-    );
-    expect(lcNoteRes.status).toBe(200);
-    const lcNoteBody = (await lcNoteRes.json()) as {
-      entry: { status: string; count: number | null; note: string | null };
-    };
-    expect(lcNoteBody.entry).toMatchObject({
-      status: 'success',
-      count: 0,
-      note: 'Kein extra Zucker heute',
-    });
-
-    // Updating count without note preserves the saved comment
-    const lcUpdateCountRes = await app.request(
-      `/api/habits/${habit.id}/entries`,
-      {
-        method: 'POST',
-        headers: { ...csrfHeaders, Cookie: cookie },
-        body: JSON.stringify({
-          date: '2026-01-03',
-          status: 'missed',
-          count: 200,
-        }),
-      },
-      env,
-    );
-    expect(lcUpdateCountRes.status).toBe(200);
-    const lcUpdateCountBody = (await lcUpdateCountRes.json()) as {
-      entry: { status: string; count: number | null; note: string | null };
-    };
-    expect(lcUpdateCountBody.entry).toMatchObject({
-      status: 'missed',
-      count: 200,
-      note: 'Kein extra Zucker heute',
-    });
-  });
-
-  it('treats small_counter habits as implicitly fulfilled (0 = success) and supports comments', async () => {
-
-    const cookie = await seedUserSession(env, 'sub-implicit-sc',
-      'implicit-sc@example.com',
-      'Implicit SC User',
-    );
-
-    const createRes = await app.request(
-      '/api/habits',
-      {
-        method: 'POST',
-        headers: { ...csrfHeaders, Cookie: cookie },
-        body: JSON.stringify({
-          name: 'Süßes',
-          icon: 'flame',
-          color: 'rose',
-          habitType: 'small_counter',
-        }),
-      },
-      env,
-    );
-    expect(createRes.status).toBe(201);
-    const { habit } = (await createRes.json()) as { habit: { id: string } };
-
-    const db = createDb(env.DB);
-    const createdAtMs = Date.UTC(2026, 6, 1, 10, 0, 0); // created 2026-07-01, active from MIN_TRACKING_DATE (2026-01-01)
-    await db.update(habits).set({ createdAt: createdAtMs }).where(eq(habits.id, habit.id));
-
-    // Untouched small_counter returns implicit success (count 0) and streak 3 on /today even before createdAt
-    const todayRes = await app.request(
-      '/api/habits/today?date=2026-01-03',
-      { headers: { Cookie: cookie } },
-      env,
-    );
-    expect(todayRes.status).toBe(200);
-    const todayBody = (await todayRes.json()) as {
-      habits: Array<{
-        id: string;
-        currentStreak: number;
-        todayEntry: { status: string; count: number | null; note: string | null } | null;
-      }>;
-    };
-    const scToday = todayBody.habits.find((h) => h.id === habit.id);
-    expect(scToday?.todayEntry?.status).toBe('success');
-    expect(scToday?.todayEntry?.count).toBe(0);
-    expect(scToday?.currentStreak).toBe(3);
-
-    // /:id/entries reflects implicit 0 days from MIN_TRACKING_DATE while 2025-12-31 stays open
-    const entriesRes = await app.request(
-      `/api/habits/${habit.id}/entries?date=2026-01-03&days=7`,
-      { headers: { Cookie: cookie } },
-      env,
-    );
-    expect(entriesRes.status).toBe(200);
-    const entriesBody = (await entriesRes.json()) as {
-      days: Array<{ date: string; status: string; count: number | null }>;
-      stats: { currentStreak: number; longestStreak: number; completedDays30: number };
-    };
-    expect(entriesBody.stats.currentStreak).toBe(3);
-    expect(entriesBody.stats.completedDays30).toBe(3);
-    expect(entriesBody.days.find((d) => d.date === '2026-01-02')?.status).toBe('success');
-    expect(entriesBody.days.find((d) => d.date === '2026-01-02')?.count).toBe(0);
-    expect(entriesBody.days.find((d) => d.date === '2025-12-31')?.status).toBe('open');
-
-    // Save comment on implicit-0 day, then increment counter -> preserves comment, then clear comment
-    const noteRes = await app.request(
-      `/api/habits/${habit.id}/entries`,
-      {
-        method: 'POST',
-        headers: { ...csrfHeaders, Cookie: cookie },
-        body: JSON.stringify({
-          date: '2026-01-03',
-          status: 'success',
-          count: 0,
-          note: 'Stark geblieben',
-        }),
-      },
-      env,
-    );
-    expect(noteRes.status).toBe(200);
-
-    const failRes = await app.request(
-      `/api/habits/${habit.id}/entries`,
-      {
-        method: 'POST',
-        headers: { ...csrfHeaders, Cookie: cookie },
-        body: JSON.stringify({
-          date: '2026-01-03',
-          status: 'missed',
-          count: 2,
-        }),
-      },
-      env,
-    );
-    expect(failRes.status).toBe(200);
-    const failBody = (await failRes.json()) as {
-      entry: { status: string; count: number | null; note: string | null };
-    };
-    expect(failBody.entry).toMatchObject({
-      status: 'missed',
-      count: 2,
-      note: 'Stark geblieben',
-    });
-
-    const clearNoteRes = await app.request(
-      `/api/habits/${habit.id}/entries`,
-      {
-        method: 'POST',
-        headers: { ...csrfHeaders, Cookie: cookie },
-        body: JSON.stringify({
-          date: '2026-01-03',
-          status: 'missed',
-          count: 2,
-          note: '',
-        }),
-      },
-      env,
-    );
-    expect(clearNoteRes.status).toBe(200);
-    const clearNoteBody = (await clearNoteRes.json()) as {
-      entry: { note: string | null; count: number | null };
-    };
-    expect(clearNoteBody.entry.note).toBeNull();
-    expect(clearNoteBody.entry.count).toBe(2);
-
-    // Deleting the fail entry restores implicit 0 success and streak 3
-    const delRes = await app.request(
-      `/api/habits/${habit.id}/entries?date=2026-01-03`,
-      {
-        method: 'DELETE',
-        headers: { ...csrfHeaders, Cookie: cookie },
-      },
-      env,
-    );
-    expect(delRes.status).toBe(200);
-
-    const todayRestoredRes = await app.request(
-      '/api/habits/today?date=2026-01-03',
-      { headers: { Cookie: cookie } },
-      env,
-    );
-    const todayRestored = (await todayRestoredRes.json()) as typeof todayBody;
-    const scRestored = todayRestored.habits.find((h) => h.id === habit.id);
-    expect(scRestored?.todayEntry?.status).toBe('success');
-    expect(scRestored?.todayEntry?.count).toBe(0);
-    expect(scRestored?.currentStreak).toBe(3);
   });
 });

@@ -52,7 +52,7 @@ export function SettingsPage({ user }: { user: UserDto }) {
       return;
     }
     deleteHabit.mutate(
-      { id: habitToDelete.id, permanent: true },
+      { id: habitToDelete.id },
       { onSettled: () => setHabitToDelete(null) },
     );
   }

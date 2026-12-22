@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { MIN_TRACKING_DATE, type EntryStatus, type HabitDto } from '@shared/schemas';
-import { clampTrackingDate, formatLocalDateKey, shiftDateKey } from '@shared/stats';
+import { clampTrackingDate, shiftDateKey } from '@shared/stats';
 import { DayRow } from '@/components/DayRow';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,10 +27,11 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { HABIT_COLOR_META, HABIT_TYPE_META, HabitIconGlyph } from '@/lib/habit-meta';
 import {
   useDaysFeed,
-  useDeleteHabit,
+  useUpdateHabit,
   useDeleteHabitEntry,
   useUpsertHabitEntry,
 } from '@/lib/queries';
+import { useTodayKey } from '@/lib/use-today-key';
 import { cn } from '@/lib/utils';
 
 const HabitFormDialog = lazy(() =>
@@ -38,7 +39,7 @@ const HabitFormDialog = lazy(() =>
 );
 
 export function TodayPage() {
-  const todayKey = formatLocalDateKey();
+  const todayKey = useTodayKey();
   const yesterdayKey = shiftDateKey(todayKey, -1);
   const search = useSearch({ from: '/' });
   const navigate = useNavigate();
@@ -48,7 +49,7 @@ export function TodayPage() {
   const feedQuery = useDaysFeed(startDate, 14);
   const upsertEntry = useUpsertHabitEntry();
   const deleteEntry = useDeleteHabitEntry();
-  const archiveHabit = useDeleteHabit();
+  const archiveHabit = useUpdateHabit();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<HabitDto | null>(null);
@@ -171,7 +172,7 @@ export function TodayPage() {
   }
 
   function handleArchive(habitId: string) {
-    archiveHabit.mutate({ id: habitId, permanent: false });
+    archiveHabit.mutate({ id: habitId, data: { archived: true } });
   }
 
   return (

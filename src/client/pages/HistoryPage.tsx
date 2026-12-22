@@ -9,12 +9,11 @@ import {
   ChevronRight,
   Sparkles,
 } from 'lucide-react';
-import { MIN_TRACKING_DATE, type CalendarEntryDto, type HabitDto } from '@shared/schemas';
+import { MIN_TRACKING_DATE, MIN_TRACKING_YEAR, type CalendarEntryDto, type HabitDto } from '@shared/schemas';
 import {
   buildMonthDateKeys,
   calculateYearDayStats,
   expandImplicitCounterEntries,
-  formatLocalDateKey,
   formatLocalDateKeyFromMs,
   getEffectiveCount,
   getMonthWeekdayOffsetMondayFirst,
@@ -32,7 +31,8 @@ import {
   getSmallCounterTone,
   HABIT_COLOR_META,
 } from '@/lib/habit-meta';
-import { useYearCalendar } from '@/lib/queries';
+import { useMergedCalendars, useYearCalendar } from '@/lib/queries';
+import { useTodayKey } from '@/lib/use-today-key';
 import { cn } from '@/lib/utils';
 
 const WEEKDAYS_MON_FIRST = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'] as const;
@@ -465,8 +465,8 @@ function MonthCalendarCard({
 
 export function HistoryPage() {
   const navigate = useNavigate();
-  const todayKey = formatLocalDateKey();
-  const currentYear = Math.max(2026, Number(todayKey.slice(0, 4)));
+  const todayKey = useTodayKey();
+  const currentYear = Math.max(MIN_TRACKING_YEAR, Number(todayKey.slice(0, 4)));
 
   const [selectedYear, setSelectedYear] = useState(currentYear);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
@@ -489,6 +489,31 @@ export function HistoryPage() {
       ),
     [habits, rawEntriesByDate, selectedYear, todayKey],
   );
+
+  const streakYears = useMemo(
+    () =>
+      Array.from(
+        { length: selectedYear - MIN_TRACKING_YEAR + 1 },
+        (_, idx) => MIN_TRACKING_YEAR + idx,
+      ),
+    [selectedYear],
+  );
+  const mergedCalendars = useMergedCalendars(streakYears);
+
+  // Streaks span all years up to the selected one so they don't reset on Jan 1.
+  const streakEntriesByDate = useMemo(() => {
+    if (!mergedCalendars.isComplete) {
+      return entriesByDate;
+    }
+    return expandImplicitCounterEntries(
+      mergedCalendars.habits,
+      mergedCalendars.entriesByDate,
+      MIN_TRACKING_DATE,
+      `${selectedYear}-12-31`,
+      todayKey,
+      formatLocalDateKeyFromMs,
+    );
+  }, [mergedCalendars, entriesByDate, selectedYear, todayKey]);
 
   const habitById = useMemo(() => {
     const map = new Map<string, HabitDto>();
@@ -687,7 +712,7 @@ export function HistoryPage() {
             <WinningStreaksPanel
               year={selectedYear}
               habits={habits}
-              entriesByDate={entriesByDate}
+              entriesByDate={streakEntriesByDate}
               referenceDate={referenceDate}
               selectedHabitId={highlightedHabitId}
               onSelectHabit={setHighlightedHabitId}

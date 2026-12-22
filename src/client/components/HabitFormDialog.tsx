@@ -9,7 +9,9 @@ import {
   type HabitDto,
   type HabitIcon,
   type HabitType,
+  type UpdateHabitInput,
 } from '@shared/schemas';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -28,6 +30,11 @@ import {
   HABIT_TYPE_META,
   HabitIconGlyph,
 } from '@/lib/habit-meta';
+import {
+  describeTypeConversion,
+  getAffectedEntries,
+  isTypeChangeConversionError,
+} from '@/lib/habit-type-change';
 import { useCreateHabit, useUpdateHabit } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
@@ -59,7 +66,30 @@ function HabitFormBody({
     habitType?: string;
   }>({});
 
+  const [pendingConversion, setPendingConversion] = useState<{
+    data: UpdateHabitInput;
+    from: HabitType;
+    to: HabitType;
+    affectedEntries: number;
+  } | null>(null);
+
   const isSubmitting = createHabit.isPending || updateHabit.isPending;
+
+  async function confirmConversion() {
+    if (!habit || !pendingConversion) {
+      return;
+    }
+    try {
+      await updateHabit.mutateAsync({
+        id: habit.id,
+        data: { ...pendingConversion.data, convertEntries: true },
+      });
+      setPendingConversion(null);
+      onClose();
+    } catch {
+      setPendingConversion(null);
+    }
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -109,8 +139,16 @@ function HabitFormBody({
       }
 
       onClose();
-    } catch {
-      // Fehler-Toast wird über onError in der Mutation angezeigt
+    } catch (err) {
+      if (habit && isTypeChangeConversionError(err)) {
+        setPendingConversion({
+          data: parsed.data,
+          from: habit.habitType,
+          to: parsed.data.habitType,
+          affectedEntries: getAffectedEntries(err),
+        });
+      }
+      // Other errors: toast via the mutation's onError
     }
   }
 
@@ -278,6 +316,37 @@ function HabitFormBody({
           </Button>
         </DialogFooter>
       </form>
+
+      <ConfirmDialog
+        open={pendingConversion !== null}
+        onOpenChange={(next) => {
+          if (!next) {
+            setPendingConversion(null);
+          }
+        }}
+        title="Habit-Art ändern?"
+        description={
+          pendingConversion ? (
+            <div className="space-y-2">
+              <p>
+                {pendingConversion.affectedEntries} bestehende Einträge werden umgewandelt:
+              </p>
+              <ul className="list-disc space-y-1 pl-5">
+                {describeTypeConversion(pendingConversion.from, pendingConversion.to).map(
+                  (line) => (
+                    <li key={line}>{line}</li>
+                  ),
+                )}
+              </ul>
+              <p>Das kann nicht rückgängig gemacht werden.</p>
+            </div>
+          ) : null
+        }
+        confirmLabel="Umwandeln und speichern"
+        destructive
+        pending={updateHabit.isPending}
+        onConfirm={() => void confirmConversion()}
+      />
     </motion.div>
   );
 }

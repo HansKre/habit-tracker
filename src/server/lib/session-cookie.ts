@@ -1,7 +1,9 @@
 import type { Context } from 'hono';
 import { deleteCookie, setCookie } from 'hono/cookie';
 import type { CookieOptions } from 'hono/utils/cookie';
-import type { AppEnv } from '../types';
+import type { AppEnv, AuthedEnv } from '../types';
+
+type AnyContext = Context<AppEnv> | Context<AuthedEnv>;
 import { isHttpsOrigin } from './origin';
 
 export const SESSION_COOKIE_BASE_NAME = 'ht_session';
@@ -12,7 +14,7 @@ export function sessionCookieName(secure: boolean): string {
   return secure ? `__Host-${SESSION_COOKIE_BASE_NAME}` : SESSION_COOKIE_BASE_NAME;
 }
 
-export function isSecureContext(c: Context<AppEnv>): boolean {
+export function isSecureContext(c: AnyContext): boolean {
   return isHttpsOrigin(c.req.raw, c.env);
 }
 
@@ -20,11 +22,11 @@ function baseCookieOptions(secure: boolean): CookieOptions {
   return { httpOnly: true, sameSite: 'Lax', secure, path: '/' };
 }
 
-export function getSessionCookieName(c: Context<AppEnv>): string {
+export function getSessionCookieName(c: AnyContext): string {
   return sessionCookieName(isSecureContext(c));
 }
 
-export function setSessionCookie(c: Context<AppEnv>, rawToken: string): void {
+export function setSessionCookie(c: AnyContext, rawToken: string): void {
   const secure = isSecureContext(c);
   setCookie(c, sessionCookieName(secure), rawToken, {
     ...baseCookieOptions(secure),
@@ -32,7 +34,7 @@ export function setSessionCookie(c: Context<AppEnv>, rawToken: string): void {
   });
 }
 
-export function clearSessionCookie(c: Context<AppEnv>): void {
+export function clearSessionCookie(c: AnyContext): void {
   const secure = isSecureContext(c);
   deleteCookie(c, sessionCookieName(secure), baseCookieOptions(secure));
 }

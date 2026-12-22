@@ -5,9 +5,9 @@ import { createMiddleware } from 'hono/factory';
 import { sessions, users } from '../db/schema';
 import { sha256Hex } from '../lib/crypto';
 import { getSessionCookieName } from '../lib/session-cookie';
-import type { AppEnv } from '../types';
+import type { AppEnv, AuthedEnv } from '../types';
 
-export async function resolveSessionFromCookie(c: Context<AppEnv>) {
+export async function resolveSessionFromCookie(c: Context<AppEnv> | Context<AuthedEnv>) {
   const rawToken = getCookie(c, getSessionCookieName(c));
   if (!rawToken) {
     return null;
@@ -45,7 +45,7 @@ export async function resolveSessionFromCookie(c: Context<AppEnv>) {
   };
 }
 
-export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
+export const requireAuth = createMiddleware<AuthedEnv>(async (c, next) => {
   const resolved = await resolveSessionFromCookie(c);
   if (!resolved) {
     return c.json({ error: 'Bitte melde dich an, um fortzufahren.' }, 401);

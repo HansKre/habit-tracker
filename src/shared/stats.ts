@@ -2,10 +2,7 @@ import {
   MIN_TRACKING_DATE,
   type CalendarEntryDto,
   type EntryStatus,
-  type HabitDayCellDto,
   type HabitDto,
-  type HabitEntryDto,
-  type HabitStatsDto,
   type HabitType,
 } from './schemas';
 
@@ -47,62 +44,6 @@ export function diffDaysBetween(fromDateKey: string, toDateKey: string): number 
   return Math.round((parseDateKeyToUtcMs(toDateKey) - parseDateKeyToUtcMs(fromDateKey)) / MS_PER_DAY);
 }
 
-export function buildLastNDays(referenceDate: string, days: number): string[] {
-  const result: string[] = [];
-  for (let offset = days - 1; offset >= 0; offset--) {
-    result.push(shiftDateKey(referenceDate, -offset));
-  }
-  return result;
-}
-
-export function calculateCurrentStreak(
-  statusByDate: ReadonlyMap<string, EntryStatus>,
-  referenceDate: string,
-): number {
-  const todayStatus = statusByDate.get(referenceDate);
-  if (todayStatus === 'missed' || todayStatus === 'super_fail') {
-    return 0;
-  }
-
-  let cursor = todayStatus === 'success' ? referenceDate : shiftDateKey(referenceDate, -1);
-  let streak = 0;
-
-  while (statusByDate.get(cursor) === 'success') {
-    streak += 1;
-    cursor = shiftDateKey(cursor, -1);
-  }
-
-  return streak;
-}
-
-export function calculateLongestStreak(entries: ReadonlyArray<Pick<HabitEntryDto, 'date' | 'status'>>): number {
-  const successDates = Array.from(
-    new Set(entries.filter((entry) => entry.status === 'success').map((entry) => entry.date)),
-  ).sort();
-
-  if (successDates.length === 0) {
-    return 0;
-  }
-
-  let longest = 1;
-  let current = 1;
-
-  for (let i = 1; i < successDates.length; i++) {
-    const prev = successDates[i - 1];
-    const curr = successDates[i];
-    if (prev && curr && shiftDateKey(prev, 1) === curr) {
-      current += 1;
-      if (current > longest) {
-        longest = current;
-      }
-    } else {
-      current = 1;
-    }
-  }
-
-  return longest;
-}
-
 export function getEffectiveCount(
   entry: { status: EntryStatus; count?: number | null } | null | undefined,
 ): number | null {
@@ -119,13 +60,26 @@ export function isCounterHabitType(habitType: HabitType): boolean {
   return habitType === 'small_counter' || habitType === 'large_counter';
 }
 
+/** First day a counter habit counts as implicitly fulfilled: its creation day (≥ MIN_TRACKING_DATE). */
+function getImplicitCounterStartDate(
+  habit: Pick<HabitDto, 'createdAt'>,
+  formatDateFromMs: (ms: number) => string,
+): string {
+  const createdDate = formatDateFromMs(habit.createdAt);
+  return createdDate > MIN_TRACKING_DATE ? createdDate : MIN_TRACKING_DATE;
+}
+
 export function isImplicitCounterSuccessDate(
-  habit: Pick<HabitDto, 'habitType' | 'archivedAt'>,
+  habit: Pick<HabitDto, 'habitType' | 'archivedAt' | 'createdAt'>,
   dateKey: string,
   todayKey: string,
   formatDateFromMs: (ms: number) => string = formatUtcMsToDateKey,
 ): boolean {
-  if (!isCounterHabitType(habit.habitType) || dateKey < MIN_TRACKING_DATE || dateKey > todayKey) {
+  if (
+    !isCounterHabitType(habit.habitType) ||
+    dateKey < getImplicitCounterStartDate(habit, formatDateFromMs) ||
+    dateKey > todayKey
+  ) {
     return false;
   }
   if (habit.archivedAt !== null) {
@@ -135,80 +89,6 @@ export function isImplicitCounterSuccessDate(
     }
   }
   return true;
-}
-
-export function calculateHabitStats(
-  entries: ReadonlyArray<
-    Pick<HabitEntryDto, 'date' | 'status' | 'note'> & { count?: number | null }
-  >,
-  referenceDate: string,
-  createdAtMs: number,
-  windowDays = 30,
-  options?: { habitType?: HabitType; archivedAt?: number | null },
-): { days: HabitDayCellDto[]; stats: HabitStatsDto } {
-  const statusByDate = new Map<string, EntryStatus>();
-  const countByDate = new Map<string, number | null>();
-  const noteByDate = new Map<string, string | null>();
-  const effectiveEntries: Array<{ date: string; status: EntryStatus }> = [];
-
-  for (const entry of entries) {
-    statusByDate.set(entry.date, entry.status);
-    countByDate.set(entry.date, entry.count ?? null);
-    noteByDate.set(entry.date, entry.note ?? null);
-    effectiveEntries.push({ date: entry.date, status: entry.status });
-  }
-
-  const isCounter = Boolean(options?.habitType && isCounterHabitType(options.habitType));
-  if (isCounter) {
-    const startDate = MIN_TRACKING_DATE;
-    const archivedDate =
-      options?.archivedAt != null ? formatUtcMsToDateKey(options.archivedAt) : null;
-    const endDate =
-      archivedDate !== null && archivedDate < referenceDate ? archivedDate : referenceDate;
-
-    for (const date of buildDateRange(startDate, endDate)) {
-      if (!statusByDate.has(date)) {
-        statusByDate.set(date, 'success');
-        countByDate.set(date, 0);
-        noteByDate.set(date, null);
-        effectiveEntries.push({ date, status: 'success' });
-      }
-    }
-  }
-
-  const dateList = buildLastNDays(referenceDate, windowDays);
-  const days: HabitDayCellDto[] = dateList.map((date) => ({
-    date,
-    status: statusByDate.get(date) ?? 'open',
-    count: countByDate.get(date) ?? null,
-    note: noteByDate.get(date) ?? null,
-  }));
-
-  const completedDays30 = days.filter((d) => d.status === 'success').length;
-  const missedDays30 = days.filter(
-    (d) => d.status === 'missed' || d.status === 'super_fail',
-  ).length;
-
-  const effectiveStartDate = isCounter ? MIN_TRACKING_DATE : formatUtcMsToDateKey(createdAtMs);
-  const daysSinceCreation = Math.max(1, diffDaysBetween(effectiveStartDate, referenceDate) + 1);
-  const trackedWindowDays = Math.min(windowDays, daysSinceCreation);
-
-  const successRate30Days = Math.min(
-    100,
-    Math.round((completedDays30 / trackedWindowDays) * 100),
-  );
-
-  return {
-    days,
-    stats: {
-      currentStreak: calculateCurrentStreak(statusByDate, referenceDate),
-      longestStreak: calculateLongestStreak(effectiveEntries),
-      successRate30Days,
-      completedDays30,
-      missedDays30,
-      trackedWindowDays,
-    },
-  };
 }
 
 export function clampTrackingDate(
@@ -617,7 +497,7 @@ export function calculateHabitCounterSummary(
 }
 
 export function expandImplicitCounterEntries(
-  habits: ReadonlyArray<Pick<HabitDto, 'id' | 'habitType' | 'archivedAt'>>,
+  habits: ReadonlyArray<Pick<HabitDto, 'id' | 'habitType' | 'archivedAt' | 'createdAt'>>,
   entriesByDate: Record<string, ReadonlyArray<CalendarEntryDto>>,
   fromDateKey: string,
   toDateKey: string,
@@ -639,7 +519,8 @@ export function expandImplicitCounterEntries(
     if (!isCounterHabitType(habit.habitType)) {
       continue;
     }
-    const habitStart = effectiveFrom;
+    const createdStart = getImplicitCounterStartDate(habit, formatDateFromMs);
+    const habitStart = createdStart > effectiveFrom ? createdStart : effectiveFrom;
     const archivedDate =
       habit.archivedAt !== null ? formatDateFromMs(habit.archivedAt) : null;
     const habitEnd =
