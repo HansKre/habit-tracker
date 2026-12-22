@@ -1,8 +1,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { API_CACHE_NAME, classifyRequest, getObsoleteCacheNames, isSwMessage } from '@shared/pwa';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  API_CACHE_NAME,
+  classifyRequest,
+  fetchWithTimeout,
+  getObsoleteCacheNames,
+  isSwClientMessage,
+  isSwMessage,
+  selectFallbackDaysFeedUrl,
+} from '@shared/pwa';
+import {
+  CALENDAR_KEY,
+  DAYS_FEED_KEY,
+  getQueryKeyForApiUrl,
+  HABITS_LIST_KEY,
+  queryKeys,
+} from '@/lib/query-keys';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.resolve(__dirname, '../src/client/public');
@@ -172,5 +187,159 @@ describe('service worker messages', () => {
     expect(isSwMessage({ type: 'OTHER' })).toBe(false);
     expect(isSwMessage(null)).toBe(false);
     expect(isSwMessage('SKIP_WAITING')).toBe(false);
+  });
+
+  it('validates SW-to-client messages', () => {
+    expect(
+      isSwClientMessage({ type: 'API_CACHE_UPDATED', url: 'https://example.com/api/auth/me' }),
+    ).toBe(true);
+    expect(isSwClientMessage({ type: 'AUTH_INVALIDATED' })).toBe(true);
+    expect(isSwClientMessage({ type: 'API_CACHE_UPDATED' })).toBe(false);
+    expect(isSwClientMessage({ type: 'API_CACHE_UPDATED', url: '' })).toBe(false);
+    expect(isSwClientMessage({ type: 'OTHER' })).toBe(false);
+    expect(isSwClientMessage(null)).toBe(false);
+    expect(isSwClientMessage('AUTH_INVALIDATED')).toBe(false);
+  });
+});
+
+describe('fetchWithTimeout', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('returns the network response when it resolves before timeout and clears timers', async () => {
+    vi.useFakeTimers();
+    const expected = new Response('ok', { status: 200 });
+    const fetchFn = vi.fn(async () => expected);
+
+    const result = await fetchWithTimeout('https://habits.example.com/api/auth/me', 4_000, fetchFn);
+
+    expect(result.timedOut).toBe(false);
+    if (!result.timedOut) {
+      expect(result.response).toBe(expected);
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('returns timedOut with the still-pending networkPromise when timeout elapses', async () => {
+    vi.useFakeTimers();
+    const liveResponse = new Response('live', { status: 200 });
+    let resolveNetwork: ((res: Response) => void) | undefined;
+    const fetchFn = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveNetwork = resolve;
+        }),
+    );
+
+    const pending = fetchWithTimeout('https://habits.example.com/api/habits/days', 4_000, fetchFn);
+    await vi.advanceTimersByTimeAsync(4_000);
+    const result = await pending;
+
+    expect(result.timedOut).toBe(true);
+    expect(resolveNetwork).toBeDefined();
+    resolveNetwork?.(liveResponse);
+
+    if (result.timedOut) {
+      await expect(result.networkPromise).resolves.toBe(liveResponse);
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rejects immediately when fetchFn fails before timeout (offline)', async () => {
+    vi.useFakeTimers();
+    const networkError = new TypeError('Failed to fetch');
+    const fetchFn = vi.fn(async () => {
+      throw networkError;
+    });
+
+    await expect(
+      fetchWithTimeout('https://habits.example.com/api/auth/me', 4_000, fetchFn),
+    ).rejects.toBe(networkError);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('selectFallbackDaysFeedUrl', () => {
+  const origin = 'https://habits.example.com';
+
+  it('selects the newest cached entry strictly older than the requested cursor', () => {
+    const oldest = `${origin}/api/habits/days?cursor=2026-12-07&limit=14&minDate=2026-01-01`;
+    const middle = `${origin}/api/habits/days?cursor=2026-12-19&limit=14&minDate=2026-01-01`;
+    const newest = `${origin}/api/habits/days?cursor=2026-12-21&limit=14&minDate=2026-01-01`;
+    const requestUrl = new URL(
+      `${origin}/api/habits/days?cursor=2026-12-22&limit=14&minDate=2026-01-01`,
+    );
+
+    expect(selectFallbackDaysFeedUrl(requestUrl, [oldest, newest, middle])).toBe(newest);
+  });
+
+  it('returns null when requested cursor is older than or equal to the newest cached cursor', () => {
+    const newest = `${origin}/api/habits/days?cursor=2026-12-21&limit=14&minDate=2026-01-01`;
+    const pastJump = new URL(
+      `${origin}/api/habits/days?cursor=2026-12-10&limit=14&minDate=2026-01-01`,
+    );
+    const sameDay = new URL(
+      `${origin}/api/habits/days?cursor=2026-12-21&limit=14&minDate=2026-01-01`,
+    );
+
+    expect(selectFallbackDaysFeedUrl(pastJump, [newest])).toBeNull();
+    expect(selectFallbackDaysFeedUrl(sameDay, [newest])).toBeNull();
+  });
+
+  it('ignores mismatched origin, path, or minDate and prefers matching limit on tie', () => {
+    const wrongOrigin =
+      'https://other.example.com/api/habits/days?cursor=2026-12-21&limit=14&minDate=2026-01-01';
+    const wrongPath = `${origin}/api/habits?cursor=2026-12-21&limit=14&minDate=2026-01-01`;
+    const wrongMinDate = `${origin}/api/habits/days?cursor=2026-12-21&limit=14&minDate=2025-01-01`;
+    const differentLimit = `${origin}/api/habits/days?cursor=2026-12-20&limit=7&minDate=2026-01-01`;
+    const matchingLimit = `${origin}/api/habits/days?cursor=2026-12-20&limit=14&minDate=2026-01-01`;
+
+    const requestUrl = new URL(
+      `${origin}/api/habits/days?cursor=2026-12-22&limit=14&minDate=2026-01-01`,
+    );
+
+    expect(
+      selectFallbackDaysFeedUrl(requestUrl, [
+        wrongOrigin,
+        wrongPath,
+        wrongMinDate,
+        differentLimit,
+        matchingLimit,
+      ]),
+    ).toBe(matchingLimit);
+  });
+
+  it('returns null when cursor is missing or invalid', () => {
+    const cached = `${origin}/api/habits/days?cursor=2026-12-21&limit=14&minDate=2026-01-01`;
+    expect(selectFallbackDaysFeedUrl(new URL(`${origin}/api/habits/days`), [cached])).toBeNull();
+    expect(
+      selectFallbackDaysFeedUrl(new URL(`${origin}/api/habits/days?cursor=invalid`), [cached]),
+    ).toBeNull();
+  });
+});
+
+describe('getQueryKeyForApiUrl', () => {
+  it('maps API URLs to the matching TanStack Query keys', () => {
+    expect(getQueryKeyForApiUrl('https://habits.example.com/api/auth/me')).toEqual(queryKeys.me);
+    expect(
+      getQueryKeyForApiUrl(
+        'https://habits.example.com/api/habits/days?cursor=2026-12-22&limit=14',
+      ),
+    ).toEqual(DAYS_FEED_KEY);
+    expect(
+      getQueryKeyForApiUrl('https://habits.example.com/api/habits/calendar?year=2026'),
+    ).toEqual(queryKeys.calendar(2026));
+    expect(getQueryKeyForApiUrl('https://habits.example.com/api/habits/calendar')).toEqual(
+      CALENDAR_KEY,
+    );
+    expect(getQueryKeyForApiUrl('https://habits.example.com/api/habits?archived=true')).toEqual(
+      queryKeys.habits(true),
+    );
+    expect(getQueryKeyForApiUrl('https://habits.example.com/api/habits?archived=false')).toEqual(
+      queryKeys.habits(false),
+    );
+    expect(getQueryKeyForApiUrl('https://habits.example.com/api/habits')).toEqual(HABITS_LIST_KEY);
+    expect(getQueryKeyForApiUrl('https://habits.example.com/api/unknown')).toBeNull();
   });
 });
