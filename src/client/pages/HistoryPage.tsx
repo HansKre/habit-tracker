@@ -33,6 +33,8 @@ import {
 } from '@/lib/habit-meta';
 import { useMergedCalendars, useYearCalendar } from '@/lib/queries';
 import { useTodayKey } from '@/lib/use-today-key';
+import { formatShortDate } from '@/lib/date-format';
+import { useHabitTypeFlags } from '@/lib/use-habit-type-flags';
 import { cn } from '@/lib/utils';
 
 const WEEKDAYS_MON_FIRST = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'] as const;
@@ -50,16 +52,6 @@ const MONTH_NAMES = [
   'November',
   'Dezember',
 ] as const;
-
-function formatShortGermanDate(dateKey: string): string {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const date = new Date(y ?? 2026, (m ?? 1) - 1, d ?? 1);
-  return new Intl.DateTimeFormat('de-DE', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(date);
-}
 
 interface MonthCalendarCardProps {
   year: number;
@@ -204,7 +196,7 @@ function MonthCalendarCard({
                   <button
                     type="button"
                     onClick={() => onSelectDay(dateKey)}
-                    aria-label={`${formatShortGermanDate(dateKey)}: ${
+                    aria-label={`${formatShortDate(dateKey)}: ${
                       isUntracked
                         ? 'Keine Habits erfasst'
                         : `${sortedEntries.length} ${
@@ -357,7 +349,7 @@ function MonthCalendarCard({
                 </TooltipTrigger>
 
                 <TooltipContent className="max-w-xs space-y-1.5 p-2.5">
-                  <p className="text-xs font-semibold">{formatShortGermanDate(dateKey)}</p>
+                  <p className="text-xs font-semibold">{formatShortDate(dateKey)}</p>
                   {isUntracked ? (
                     <p className="text-xs text-amber-600 dark:text-amber-400">
                       Keine Habits erfasst
@@ -546,18 +538,7 @@ export function HistoryPage() {
     [highlightedHabitId, habitById],
   );
 
-  const hasCommentHabit = useMemo(
-    () => habits.some((h) => h.habitType === 'comment'),
-    [habits],
-  );
-  const hasSmallCounterHabit = useMemo(
-    () => habits.some((h) => h.habitType === 'small_counter'),
-    [habits],
-  );
-  const hasLargeCounterHabit = useMemo(
-    () => habits.some((h) => h.habitType === 'large_counter'),
-    [habits],
-  );
+  const { hasCommentHabit, hasSmallCounterHabit, hasLargeCounterHabit } = useHabitTypeFlags(habits);
 
   const yearStats = useMemo(
     () => calculateYearDayStats(selectedYear, todayKey, entriesByDate, activeHabitIds),

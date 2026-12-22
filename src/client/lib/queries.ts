@@ -7,6 +7,7 @@ import {
   useQuery,
   useQueryClient,
   type InfiniteData,
+  type QueryKey,
 } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
@@ -51,11 +52,17 @@ export const queryClient = new QueryClient({
   },
 });
 
+const HABITS_KEY = ['habits'] as const;
+const DAYS_FEED_KEY = ['habits', 'days'] as const;
+const CALENDAR_KEY = ['habits', 'calendar'] as const;
+const HABIT_ENTRY_MUTATION_KEY = ['habit-entry'] as const;
+
 export const queryKeys = {
+  all: HABITS_KEY,
   me: ['auth', 'me'] as const,
-  daysFeed: (startDate: string, limit = 14) => ['habits', 'days', startDate, limit] as const,
+  daysFeed: (startDate: string, limit = 14) => [...DAYS_FEED_KEY, startDate, limit] as const,
   habits: (archived: boolean) => ['habits', 'list', { archived }] as const,
-  calendar: (year: number) => ['habits', 'calendar', year] as const,
+  calendar: (year: number) => [...CALENDAR_KEY, year] as const,
 };
 
 export async function fetchCurrentUser(): Promise<UserDto | null> {
@@ -164,10 +171,10 @@ export function useCreateHabit() {
     },
     onSuccess: async () => {
       toast.success('Habit erfolgreich erstellt.');
-      await qc.invalidateQueries({ queryKey: ['habits'] });
+      await qc.invalidateQueries({ queryKey: HABITS_KEY });
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Habit konnte nicht erstellt werden.');
+      toastError(err, 'Habit konnte nicht erstellt werden.');
     },
   });
 }
@@ -191,13 +198,13 @@ export function useUpdateHabit() {
       } else {
         toast.success('Änderungen gespeichert.');
       }
-      await qc.invalidateQueries({ queryKey: ['habits'] });
+      await qc.invalidateQueries({ queryKey: HABITS_KEY });
     },
     onError: (err) => {
       if (isTypeChangeConversionError(err)) {
         return; // Handled by the confirmation dialog in HabitFormDialog.
       }
-      toast.error(err instanceof Error ? err.message : 'Habit konnte nicht aktualisiert werden.');
+      toastError(err, 'Habit konnte nicht aktualisiert werden.');
     },
   });
 }
@@ -214,211 +221,165 @@ export function useDeleteHabit() {
     },
     onSuccess: async () => {
       toast.success('Habit endgültig gelöscht.');
-      await qc.invalidateQueries({ queryKey: ['habits'] });
+      await qc.invalidateQueries({ queryKey: HABITS_KEY });
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Habit konnte nicht entfernt werden.');
+      toastError(err, 'Habit konnte nicht entfernt werden.');
     },
   });
+}
+
+type FeedData = InfiniteData<DaysFeedResponseDto>;
+type FeedDay = DaysFeedResponseDto['days'][number];
+type FeedSnapshot = Array<[QueryKey, FeedData | undefined]>;
+
+function toastError(err: unknown, fallback: string): void {
+  toast.error(err instanceof Error ? err.message : fallback);
+}
+
+/** Applies `update` to one day in every cached days feed and returns the previous state. */
+async function patchFeedDay(
+  qc: QueryClient,
+  date: string,
+  update: (day: FeedDay) => FeedDay,
+): Promise<{ previousFeeds: FeedSnapshot }> {
+  await qc.cancelQueries({ queryKey: DAYS_FEED_KEY });
+  const previousFeeds = qc.getQueriesData<FeedData>({ queryKey: DAYS_FEED_KEY });
+  qc.setQueriesData<FeedData>({ queryKey: DAYS_FEED_KEY }, (old) =>
+    old
+      ? {
+          ...old,
+          pages: old.pages.map((page) => ({
+            ...page,
+            days: page.days.map((day) => (day.date === date ? update(day) : day)),
+          })),
+        }
+      : old,
+  );
+  return { previousFeeds };
+}
+
+function restoreFeeds(qc: QueryClient, context: { previousFeeds: FeedSnapshot } | undefined): void {
+  for (const [key, data] of context?.previousFeeds ?? []) {
+    qc.setQueryData(key, data);
+  }
+}
+
+/** Refetch after entry mutations; the feed only once the last concurrent mutation settles. */
+async function invalidateAfterEntryMutation(qc: QueryClient): Promise<void> {
+  const invalidations = [qc.invalidateQueries({ queryKey: CALENDAR_KEY })];
+  if (qc.isMutating({ mutationKey: HABIT_ENTRY_MUTATION_KEY }) <= 1) {
+    invalidations.push(qc.invalidateQueries({ queryKey: DAYS_FEED_KEY }));
+  }
+  await Promise.all(invalidations);
+}
+
+type UpsertEntryVariables = {
+  habitId: string;
+  date: string;
+  status: EntryStatus;
+  count?: number | null;
+  note?: string | null;
+  feedback?: 'status' | 'note' | 'counter';
+};
+
+function showUpsertFeedback(
+  entry: { status: EntryStatus; count: number | null },
+  feedback: UpsertEntryVariables['feedback'],
+): void {
+  if (feedback === 'note') {
+    toast.success('Kommentar gespeichert.');
+    return;
+  }
+  if (feedback === 'counter') {
+    if (entry.status === 'success') {
+      toast.success('Als Erfolg (0) gespeichert.');
+    } else {
+      toast(`Zähler gespeichert (${formatGermanNumber(entry.count ?? 0)}).`);
+    }
+    return;
+  }
+  if (entry.status === 'success') {
+    toast.success('Als erledigt gespeichert.');
+  } else if (entry.status === 'super_fail') {
+    toast.error('Als Super-Fail markiert.');
+  } else {
+    toast('Als nicht erfolgreich gespeichert.');
+  }
 }
 
 export function useUpsertHabitEntry() {
   const qc = useQueryClient();
   return useMutation({
-    mutationKey: ['habit-entry'],
-    mutationFn: async ({
-      habitId,
-      date,
-      status,
-      count,
-      note,
-    }: {
-      habitId: string;
-      date: string;
-      status: EntryStatus;
-      count?: number | null;
-      note?: string | null;
-      feedback?: 'status' | 'note' | 'counter';
-    }) => {
+    mutationKey: HABIT_ENTRY_MUTATION_KEY,
+    mutationFn: async ({ habitId, date, status, count, note }: UpsertEntryVariables) => {
       assertOnlineForMutation();
-      const jsonBody: {
-        date: string;
-        status: EntryStatus;
-        count?: number | null;
-        note?: string | null;
-      } = {
-        date,
-        status,
-      };
-      if (count !== undefined) {
-        jsonBody.count = count;
-      }
-      if (note !== undefined) {
-        jsonBody.note = note;
-      }
-      const res = await apiClient.api.habits[':id'].entries.$post({
-        param: { id: habitId },
-        json: jsonBody,
-      });
-      return readApi(res);
-    },
-    onMutate: async (variables) => {
-      await qc.cancelQueries({ queryKey: ['habits', 'days'] });
-      const previousFeeds = qc.getQueriesData<InfiniteData<DaysFeedResponseDto>>({
-        queryKey: ['habits', 'days'],
-      });
-      const now = Date.now();
-
-      qc.setQueriesData<InfiniteData<DaysFeedResponseDto>>(
-        { queryKey: ['habits', 'days'] },
-        (old) => {
-          if (!old) {
-            return old;
-          }
-          return {
-            ...old,
-            pages: old.pages.map((page) => ({
-              ...page,
-              days: page.days.map((day) => {
-                if (day.date !== variables.date) {
-                  return day;
-                }
-                const prevEntry = day.entries[variables.habitId];
-                const nextNote =
-                  variables.note !== undefined ? variables.note : (prevEntry?.note ?? null);
-                const nextCount =
-                  variables.count !== undefined ? variables.count : (prevEntry?.count ?? null);
-                return {
-                  ...day,
-                  entries: {
-                    ...day.entries,
-                    [variables.habitId]: {
-                      id: prevEntry?.id ?? `optimistic-${variables.habitId}-${variables.date}`,
-                      habitId: variables.habitId,
-                      date: variables.date,
-                      status: variables.status,
-                      count: nextCount,
-                      note: nextNote,
-                      createdAt: prevEntry?.createdAt ?? now,
-                      updatedAt: now,
-                    },
-                  },
-                };
-              }),
-            })),
-          };
-        },
+      return readApi(
+        apiClient.api.habits[':id'].entries.$post({
+          param: { id: habitId },
+          json: {
+            date,
+            status,
+            ...(count !== undefined ? { count } : {}),
+            ...(note !== undefined ? { note } : {}),
+          },
+        }),
       );
-
-      return { previousFeeds };
+    },
+    onMutate: (variables) => {
+      const now = Date.now();
+      return patchFeedDay(qc, variables.date, (day) => {
+        const prevEntry = day.entries[variables.habitId];
+        return {
+          ...day,
+          entries: {
+            ...day.entries,
+            [variables.habitId]: {
+              id: prevEntry?.id ?? `optimistic-${variables.habitId}-${variables.date}`,
+              habitId: variables.habitId,
+              date: variables.date,
+              status: variables.status,
+              count: variables.count !== undefined ? variables.count : (prevEntry?.count ?? null),
+              note: variables.note !== undefined ? variables.note : (prevEntry?.note ?? null),
+              createdAt: prevEntry?.createdAt ?? now,
+              updatedAt: now,
+            },
+          },
+        };
+      });
     },
     onError: (err, _variables, context) => {
-      if (context?.previousFeeds) {
-        for (const [key, data] of context.previousFeeds) {
-          qc.setQueryData(key, data);
-        }
-      }
-      toast.error(err instanceof Error ? err.message : 'Status konnte nicht gespeichert werden.');
+      restoreFeeds(qc, context);
+      toastError(err, 'Status konnte nicht gespeichert werden.');
     },
-    onSuccess: (data, variables) => {
-      if (variables.feedback === 'note') {
-        toast.success('Kommentar gespeichert.');
-        return;
-      }
-      if (variables.feedback === 'counter') {
-        if (data.entry.status === 'success') {
-          toast.success('Als Erfolg (0) gespeichert.');
-        } else {
-          toast(`Zähler gespeichert (${formatGermanNumber(data.entry.count ?? 0)}).`);
-        }
-        return;
-      }
-      if (data.entry.status === 'success') {
-        toast.success('Als erledigt gespeichert.');
-      } else if (data.entry.status === 'super_fail') {
-        toast.error('Als Super-Fail markiert.');
-      } else {
-        toast('Als nicht erfolgreich gespeichert.');
-      }
-    },
-    onSettled: async () => {
-      const invalidations: Array<Promise<void>> = [
-        qc.invalidateQueries({ queryKey: ['habits', 'calendar'] }),
-      ];
-      if (qc.isMutating({ mutationKey: ['habit-entry'] }) <= 1) {
-        invalidations.push(qc.invalidateQueries({ queryKey: ['habits', 'days'] }));
-      }
-      await Promise.all(invalidations);
-    },
+    onSuccess: (data, variables) => showUpsertFeedback(data.entry, variables.feedback),
+    onSettled: () => invalidateAfterEntryMutation(qc),
   });
 }
 
 export function useDeleteHabitEntry() {
   const qc = useQueryClient();
   return useMutation({
-    mutationKey: ['habit-entry'],
+    mutationKey: HABIT_ENTRY_MUTATION_KEY,
     mutationFn: async ({ habitId, date }: { habitId: string; date: string }) => {
       assertOnlineForMutation();
-      const res = await apiClient.api.habits[':id'].entries.$delete({
-        param: { id: habitId },
-        query: { date },
-      });
-      return readApi(res);
-    },
-    onMutate: async (variables) => {
-      await qc.cancelQueries({ queryKey: ['habits', 'days'] });
-      const previousFeeds = qc.getQueriesData<InfiniteData<DaysFeedResponseDto>>({
-        queryKey: ['habits', 'days'],
-      });
-
-      qc.setQueriesData<InfiniteData<DaysFeedResponseDto>>(
-        { queryKey: ['habits', 'days'] },
-        (old) => {
-          if (!old) {
-            return old;
-          }
-          return {
-            ...old,
-            pages: old.pages.map((page) => ({
-              ...page,
-              days: page.days.map((day) => {
-                if (day.date !== variables.date) {
-                  return day;
-                }
-                const nextEntries = { ...day.entries };
-                delete nextEntries[variables.habitId];
-                return {
-                  ...day,
-                  entries: nextEntries,
-                };
-              }),
-            })),
-          };
-        },
+      return readApi(
+        apiClient.api.habits[':id'].entries.$delete({ param: { id: habitId }, query: { date } }),
       );
-
-      return { previousFeeds };
     },
+    onMutate: (variables) =>
+      patchFeedDay(qc, variables.date, (day) => {
+        const { [variables.habitId]: _removed, ...entries } = day.entries;
+        return { ...day, entries };
+      }),
     onError: (err, _variables, context) => {
-      if (context?.previousFeeds) {
-        for (const [key, data] of context.previousFeeds) {
-          qc.setQueryData(key, data);
-        }
-      }
-      toast.error(err instanceof Error ? err.message : 'Eintrag konnte nicht zurückgesetzt werden.');
+      restoreFeeds(qc, context);
+      toastError(err, 'Eintrag konnte nicht zurückgesetzt werden.');
     },
     onSuccess: () => {
       toast('Eintrag zurückgesetzt.');
     },
-    onSettled: async () => {
-      const invalidations: Array<Promise<void>> = [
-        qc.invalidateQueries({ queryKey: ['habits', 'calendar'] }),
-      ];
-      if (qc.isMutating({ mutationKey: ['habit-entry'] }) <= 1) {
-        invalidations.push(qc.invalidateQueries({ queryKey: ['habits', 'days'] }));
-      }
-      await Promise.all(invalidations);
-    },
+    onSettled: () => invalidateAfterEntryMutation(qc),
   });
 }
 

@@ -14,6 +14,7 @@ import {
   HABIT_COLOR_META,
   HabitIconGlyph,
 } from '@/lib/habit-meta';
+import { formatDayLabel } from '@/lib/date-format';
 import { cn } from '@/lib/utils';
 
 interface DayRowProps {
@@ -26,17 +27,6 @@ interface DayRowProps {
   onSetCounter: (habitId: string, date: string, count: number, note?: string | null) => void;
   onSaveCounterNote: (habitId: string, date: string, count: number, note: string | null) => void;
   onResetEntry: (habitId: string, date: string) => void;
-}
-
-function formatGermanDayLabel(dateKey: string): string {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const date = new Date(y ?? 2026, (m ?? 1) - 1, d ?? 1);
-  return new Intl.DateTimeFormat('de-DE', {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  }).format(date);
 }
 
 interface HabitDayTileProps {
@@ -902,7 +892,7 @@ export function DayRow({
   const hasSuperFail = entriesList.some((entry) => entry.status === 'super_fail');
   const isToday = day.date === todayKey;
   const isYesterday = day.date === yesterdayKey;
-  const formattedDate = formatGermanDayLabel(day.date);
+  const formattedDate = formatDayLabel(day.date);
 
   return (
     <Card

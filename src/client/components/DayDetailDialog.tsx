@@ -17,6 +17,7 @@ import {
   HABIT_COLOR_META,
   HabitIconGlyph,
 } from '@/lib/habit-meta';
+import { formatDayLabel } from '@/lib/date-format';
 import { cn } from '@/lib/utils';
 
 interface DayDetailDialogProps {
@@ -25,17 +26,6 @@ interface DayDetailDialogProps {
   habits: HabitDto[];
   entries: CalendarEntryDto[];
   onEditDay: (date: string) => void;
-}
-
-function formatGermanDateHeading(dateKey: string): string {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const date = new Date(y ?? 2026, (m ?? 1) - 1, d ?? 1);
-  return new Intl.DateTimeFormat('de-DE', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(date);
 }
 
 export function DayDetailDialog({
@@ -62,7 +52,7 @@ export function DayDetailDialog({
             <DialogHeader>
               <div className="flex flex-wrap items-center gap-2 pr-6">
                 <DialogTitle className="capitalize">
-                  {formatGermanDateHeading(date)}
+                  {formatDayLabel(date)}
                 </DialogTitle>
                 {entries.length === 0 ? (
                   <Badge

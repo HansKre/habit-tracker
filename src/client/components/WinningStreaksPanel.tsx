@@ -19,6 +19,7 @@ import {
   HABIT_TYPE_META,
   HabitIconGlyph,
 } from '@/lib/habit-meta';
+import { formatCompactDate, formatShortDate, pluralizeDays } from '@/lib/date-format';
 import { cn } from '@/lib/utils';
 
 const SHORT_MONTH_NAMES = [
@@ -44,25 +45,6 @@ interface WinningStreaksPanelProps {
   selectedHabitId: string | null;
   onSelectHabit: (habitId: string | null) => void;
   onSelectDay: (dateKey: string) => void;
-}
-
-function formatShortGermanDate(dateKey: string): string {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const date = new Date(y ?? 2026, (m ?? 1) - 1, d ?? 1);
-  return new Intl.DateTimeFormat('de-DE', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(date);
-}
-
-function formatCompactGermanDate(dateKey: string): string {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const date = new Date(y ?? 2026, (m ?? 1) - 1, d ?? 1);
-  return new Intl.DateTimeFormat('de-DE', {
-    day: '2-digit',
-    month: '2-digit',
-  }).format(date);
 }
 
 export function WinningStreaksPanel({
@@ -284,14 +266,14 @@ export function WinningStreaksPanel({
                           {current > 0 ? (
                             <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
                               <Flame className="h-3 w-3" aria-hidden="true" />
-                              {current} {current === 1 ? 'Tag' : 'Tage'}
+                              {pluralizeDays(current)}
                             </span>
                           ) : (
                             <span className="text-muted-foreground">0 Tage</span>
                           )}
                         </td>
                         <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
-                          {longest} {longest === 1 ? 'Tag' : 'Tage'}
+                          {pluralizeDays(longest)}
                         </td>
                         <td className="px-3 py-2.5 text-right text-muted-foreground tabular-nums">
                           {total}
@@ -379,7 +361,7 @@ export function WinningStreaksPanel({
                             {formatGermanNumber(selectedCounterSummary.maxCount)}
                           </span>
                           <span className="block text-[10px] text-muted-foreground tabular-nums">
-                            am {formatCompactGermanDate(selectedCounterSummary.maxCountDate)}
+                            am {formatCompactDate(selectedCounterSummary.maxCountDate)}
                           </span>
                         </button>
                       ) : (
@@ -512,7 +494,7 @@ export function WinningStreaksPanel({
                                     <div className="flex items-center justify-between text-xs">
                                       <span className="font-medium">{row.label}</span>
                                       <span className="text-muted-foreground tabular-nums">
-                                        {row.count} {row.count === 1 ? 'Tag' : 'Tage'} ({pct} %)
+                                        {pluralizeDays(row.count)} ({pct} %)
                                       </span>
                                     </div>
                                     <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
@@ -584,7 +566,7 @@ export function WinningStreaksPanel({
                                 >
                                   <div className="mb-0.5 flex items-center justify-between text-xs tabular-nums">
                                     <span className="text-muted-foreground">
-                                      {formatShortGermanDate(item.date)}
+                                      {formatShortDate(item.date)}
                                     </span>
                                     <span className={cn('font-semibold', tone.textClass)}>
                                       {formatGermanNumber(item.count)}
@@ -706,8 +688,8 @@ export function WinningStreaksPanel({
                             <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                               <span className="font-medium tabular-nums">
                                 {streak.startDate === streak.endDate
-                                  ? formatCompactGermanDate(streak.startDate)
-                                  : `${formatCompactGermanDate(streak.startDate)} – ${formatCompactGermanDate(streak.endDate)}`}
+                                  ? formatCompactDate(streak.startDate)
+                                  : `${formatCompactDate(streak.startDate)} – ${formatCompactDate(streak.endDate)}`}
                               </span>
                               <span className="inline-flex items-center gap-1 font-semibold tabular-nums">
                                 {streak.isCurrent ? (
@@ -716,7 +698,7 @@ export function WinningStreaksPanel({
                                 {streak.isLongest ? (
                                   <Trophy className="h-3 w-3 text-primary" aria-label="Rekord" />
                                 ) : null}
-                                {streak.length} {streak.length === 1 ? 'Tag' : 'Tage'}
+                                {pluralizeDays(streak.length)}
                               </span>
                             </div>
                             <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
@@ -760,11 +742,11 @@ export function WinningStreaksPanel({
                               </td>
                               <td className="px-2 py-2 tabular-nums">
                                 {streak.startDate === streak.endDate
-                                  ? formatShortGermanDate(streak.startDate)
-                                  : `${formatShortGermanDate(streak.startDate)} – ${formatShortGermanDate(streak.endDate)}`}
+                                  ? formatShortDate(streak.startDate)
+                                  : `${formatShortDate(streak.startDate)} – ${formatShortDate(streak.endDate)}`}
                               </td>
                               <td className="px-2 py-2 text-right font-semibold tabular-nums">
-                                {streak.length} {streak.length === 1 ? 'Tag' : 'Tage'}
+                                {pluralizeDays(streak.length)}
                               </td>
                               <td className="py-2 pl-2 text-right">
                                 <div className="inline-flex flex-wrap justify-end gap-1">

@@ -69,18 +69,30 @@ export const habitColorSchema = z.enum(HABIT_COLORS);
 export const habitTypeSchema = z.enum(HABIT_TYPES);
 export const entryStatusSchema = z.enum(ENTRY_STATUSES);
 
-export const createHabitSchema = z.object({
-  name: z
+const habitNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'Bitte gib einen Namen für den Habit ein.')
+  .max(80, 'Der Name darf maximal 80 Zeichen lang sein.');
+
+/** Trimmed optional text: empty → null, omitted → undefined (= keep existing value). */
+function optionalTrimmedText(max: number, message: string) {
+  return z
     .string()
     .trim()
-    .min(1, 'Bitte gib einen Namen für den Habit ein.')
-    .max(80, 'Der Name darf maximal 80 Zeichen lang sein.'),
-  description: z
-    .string()
-    .trim()
-    .max(240, 'Die Beschreibung darf maximal 240 Zeichen lang sein.')
+    .max(max, message)
     .nullish()
-    .transform((v) => (v && v.length > 0 ? v : null)),
+    .transform((v) => (v === undefined ? undefined : v && v.length > 0 ? v : null));
+}
+
+const habitDescriptionSchema = optionalTrimmedText(
+  240,
+  'Die Beschreibung darf maximal 240 Zeichen lang sein.',
+);
+
+export const createHabitSchema = z.object({
+  name: habitNameSchema,
+  description: habitDescriptionSchema.transform((v) => v ?? null),
   icon: habitIconSchema.default('check-circle'),
   color: habitColorSchema.default('emerald'),
   habitType: habitTypeSchema.default('comment'),
@@ -91,18 +103,8 @@ export type CreateHabitParsed = z.infer<typeof createHabitSchema>;
 
 export const updateHabitSchema = z
   .object({
-    name: z
-      .string()
-      .trim()
-      .min(1, 'Bitte gib einen Namen für den Habit ein.')
-      .max(80, 'Der Name darf maximal 80 Zeichen lang sein.')
-      .optional(),
-    description: z
-      .string()
-      .trim()
-      .max(240, 'Die Beschreibung darf maximal 240 Zeichen lang sein.')
-      .nullish()
-      .transform((v) => (v === undefined ? undefined : v && v.length > 0 ? v : null)),
+    name: habitNameSchema.optional(),
+    description: habitDescriptionSchema,
     icon: habitIconSchema.optional(),
     color: habitColorSchema.optional(),
     habitType: habitTypeSchema.optional(),
@@ -110,9 +112,11 @@ export const updateHabitSchema = z
     /** Required when changing habitType of a habit that already has entries. */
     convertEntries: z.boolean().optional(),
   })
-  .refine(({ convertEntries: _convert, ...fields }) => Object.values(fields).some((value) => value !== undefined), {
-    message: 'Mindestens ein Feld muss aktualisiert werden.',
-  });
+  .refine(
+    ({ convertEntries: _convert, ...fields }) =>
+      Object.values(fields).some((value) => value !== undefined),
+    { message: 'Mindestens ein Feld muss aktualisiert werden.' },
+  );
 
 export type UpdateHabitInput = z.input<typeof updateHabitSchema>;
 
@@ -127,12 +131,7 @@ export const upsertEntrySchema = z.object({
     .min(0, 'Der Zähler darf nicht negativ sein.')
     .max(1_000_000, 'Der Zählerwert ist zu groß.')
     .nullish(),
-  note: z
-    .string()
-    .trim()
-    .max(300, 'Die Notiz darf maximal 300 Zeichen lang sein.')
-    .nullish()
-    .transform((v) => (v === undefined ? undefined : v && v.length > 0 ? v : null)),
+  note: optionalTrimmedText(300, 'Die Notiz darf maximal 300 Zeichen lang sein.'),
 });
 
 export type UpsertEntryInput = z.input<typeof upsertEntrySchema>;
@@ -151,14 +150,14 @@ export const daysFeedQuerySchema = z.object({
   minDate: dateStringSchema.optional(),
 });
 
-export interface UserDto {
+export type UserDto = {
   id: string;
   email: string;
   name: string;
   avatarUrl: string | null;
 }
 
-export interface HabitDto {
+export type HabitDto = {
   id: string;
   name: string;
   description: string | null;
@@ -171,7 +170,7 @@ export interface HabitDto {
   updatedAt: number;
 }
 
-export interface HabitEntryDto {
+export type HabitEntryDto = {
   id: string;
   habitId: string;
   date: string;
@@ -182,25 +181,25 @@ export interface HabitEntryDto {
   updatedAt: number;
 }
 
-export interface CalendarEntryDto {
+export type CalendarEntryDto = {
   habitId: string;
   status: EntryStatus;
   count: number | null;
   note: string | null;
 }
 
-export interface YearCalendarResponseDto {
+export type YearCalendarResponseDto = {
   year: number;
   habits: HabitDto[];
   entriesByDate: Record<string, CalendarEntryDto[]>;
 }
 
-export interface DayFeedItemDto {
+export type DayFeedItemDto = {
   date: string;
   entries: Record<string, HabitEntryDto>;
 }
 
-export interface DaysFeedResponseDto {
+export type DaysFeedResponseDto = {
   habits: HabitDto[];
   days: DayFeedItemDto[];
   nextCursor: string | null;

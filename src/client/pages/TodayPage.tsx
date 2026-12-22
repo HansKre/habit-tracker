@@ -32,6 +32,7 @@ import {
   useUpsertHabitEntry,
 } from '@/lib/queries';
 import { useTodayKey } from '@/lib/use-today-key';
+import { useHabitTypeFlags } from '@/lib/use-habit-type-flags';
 import { cn } from '@/lib/utils';
 
 const HabitFormDialog = lazy(() =>
@@ -80,18 +81,7 @@ export function TodayPage() {
   const habits = useMemo(() => pages?.[0]?.habits ?? [], [pages]);
   const days = useMemo(() => pages?.flatMap((page) => page.days) ?? [], [pages]);
 
-  const hasCommentHabit = useMemo(
-    () => habits.some((h) => h.habitType === 'comment'),
-    [habits],
-  );
-  const hasSmallCounterHabit = useMemo(
-    () => habits.some((h) => h.habitType === 'small_counter'),
-    [habits],
-  );
-  const hasLargeCounterHabit = useMemo(
-    () => habits.some((h) => h.habitType === 'large_counter'),
-    [habits],
-  );
+  const { hasCommentHabit, hasSmallCounterHabit, hasLargeCounterHabit } = useHabitTypeFlags(habits);
 
   function handleJumpDate(nextDate: string) {
     if (!nextDate) {
