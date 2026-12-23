@@ -23,7 +23,7 @@ export function YearStatCard({
   const isWarning = tone === 'warning';
   return (
     <Card
-      className={cn('p-4', isWarning && 'border-amber-500/30 bg-amber-500/[0.04]')}
+      className={cn('p-3 sm:p-4', isWarning && 'border-amber-500/30 bg-amber-500/[0.04]')}
       data-testid="year-stat-card"
     >
       <div
@@ -37,7 +37,7 @@ export function YearStatCard({
       </div>
       <p
         className={cn(
-          'mt-1.5 text-2xl font-bold tracking-tight tabular-nums',
+          'mt-1.5 text-xl font-bold sm:text-2xl tracking-tight tabular-nums',
           isWarning && 'text-amber-700 dark:text-amber-300',
         )}
       >

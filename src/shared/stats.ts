@@ -165,6 +165,98 @@ export function buildDescendingDatePage(
   return { dates, nextCursor };
 }
 
+export type DayCompletionDto = {
+  /** Share of `habitIds` completed successfully that day, 0…1 (0 when `habitIds` is empty). */
+  ratio: number;
+  successCount: number;
+  hasSuperFail: boolean;
+};
+
+export function calculateDayCompletion(
+  entries: ReadonlyArray<{ habitId: string; status: EntryStatus }>,
+  habitIds: ReadonlySet<string>,
+): DayCompletionDto {
+  const successIds = new Set<string>();
+  let hasSuperFail = false;
+  for (const entry of entries) {
+    if (entry.status === 'super_fail') {
+      hasSuperFail = true;
+    }
+    if (entry.status === 'success' && habitIds.has(entry.habitId)) {
+      successIds.add(entry.habitId);
+    }
+  }
+  const successCount = successIds.size;
+  const ratio = habitIds.size > 0 ? successCount / habitIds.size : 0;
+  return { ratio, successCount, hasSuperFail };
+}
+
+/** Whether a habit exists on a day: from its creation (or MIN_TRACKING_DATE) until archived. */
+export function isHabitActiveOnDate(
+  habit: Pick<HabitDto, 'archivedAt' | 'createdAt'>,
+  dateKey: string,
+  formatDateFromMs: (ms: number) => string = formatUtcMsToDateKey,
+): boolean {
+  if (dateKey < getImplicitCounterStartDate(habit, formatDateFromMs)) {
+    return false;
+  }
+  return habit.archivedAt === null || dateKey <= formatDateFromMs(habit.archivedAt);
+}
+
+/** Monday-first week columns (7 date keys each) covering `fromDateKey`…`toDateKey`. */
+export function buildWeekColumnsBetween(fromDateKey: string, toDateKey: string): string[][] {
+  if (fromDateKey > toDateKey) {
+    return [];
+  }
+  const weekdayOffset = (new Date(parseDateKeyToUtcMs(fromDateKey)).getUTCDay() + 6) % 7;
+  const firstMonday = shiftDateKey(fromDateKey, -weekdayOffset);
+  const columns: string[][] = [];
+  for (let monday = firstMonday; monday <= toDateKey; monday = shiftDateKey(monday, 7)) {
+    columns.push(Array.from({ length: 7 }, (_, day) => shiftDateKey(monday, day)));
+  }
+  return columns;
+}
+
+/** The last `weeks` Monday-first week columns, the last one containing `endDateKey`. */
+export function buildWeekColumns(endDateKey: string, weeks: number): string[][] {
+  if (weeks <= 0) {
+    return [];
+  }
+  return buildWeekColumnsBetween(shiftDateKey(endDateKey, -(weeks - 1) * 7), endDateKey);
+}
+
+export type HabitSuccessRateDto = {
+  trackedDays: number;
+  successDays: number;
+  /** Rounded percentage of tracked days that were successful. */
+  rate: number;
+};
+
+export function calculateHabitSuccessRate(
+  habitId: string,
+  entriesByDate: Record<string, ReadonlyArray<{ habitId: string; status: EntryStatus }>>,
+  fromDateKey: string,
+  toDateKey: string,
+): HabitSuccessRateDto {
+  let trackedDays = 0;
+  let successDays = 0;
+  for (const [date, entries] of Object.entries(entriesByDate)) {
+    if (date < fromDateKey || date > toDateKey) {
+      continue;
+    }
+    const match = entries.find((entry) => entry.habitId === habitId);
+    if (!match) {
+      continue;
+    }
+    trackedDays += 1;
+    if (match.status === 'success') {
+      successDays += 1;
+    }
+  }
+  const rate = trackedDays > 0 ? Math.round((successDays / trackedDays) * 100) : 0;
+  return { trackedDays, successDays, rate };
+}
+
 export type YearDayStatsDto = {
   elapsedDays: number;
   trackedDays: number;
@@ -216,15 +308,11 @@ export function calculateYearDayStats(
     }
 
     trackedDays += 1;
-    const daySuccessHabitIds: Set<string> | null = activeHabitIds.size > 0 ? new Set() : null;
 
     for (const entry of entries) {
       totalEntries += 1;
       if (entry.status === 'success') {
         successEntries += 1;
-        if (daySuccessHabitIds && activeHabitIds.has(entry.habitId)) {
-          daySuccessHabitIds.add(entry.habitId);
-        }
       } else if (entry.status === 'super_fail') {
         superFailEntries += 1;
       } else {
@@ -232,7 +320,7 @@ export function calculateYearDayStats(
       }
     }
 
-    if (daySuccessHabitIds && daySuccessHabitIds.size === activeHabitIds.size) {
+    if (calculateDayCompletion(entries, activeHabitIds).ratio === 1) {
       allCompletedDays += 1;
     }
   }

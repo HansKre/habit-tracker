@@ -1,4 +1,4 @@
-import { AlertCircle, CalendarDays, CheckCircle2, Sparkles } from 'lucide-react';
+import { CalendarDays, CheckCircle2, Sparkles } from 'lucide-react';
 import type { YearDayStatsDto } from '@shared/stats';
 import { YearStatCard } from './YearStatCard';
 import { ValueSuffix } from './ValueSuffix';
@@ -11,7 +11,7 @@ const daysWord = (count: number) => (count === 1 ? 'Tag' : 'Tage');
 
 export function YearStatCards({ stats }: Props) {
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="year-stat-cards">
+    <div className="grid grid-cols-3 gap-3" data-testid="year-stat-cards">
       <YearStatCard
         icon={CalendarDays}
         iconClassName="text-primary"
@@ -21,25 +21,21 @@ export function YearStatCards({ stats }: Props) {
             {stats.trackedDays} <ValueSuffix>{`/ ${stats.elapsedDays}`}</ValueSuffix>
           </>
         }
-      />
-      <YearStatCard
-        icon={AlertCircle}
-        label="Nicht erfasst"
-        tone="warning"
-        value={
-          <>
-            {stats.untrackedDays}{' '}
-            <ValueSuffix muted={false}>{daysWord(stats.untrackedDays)}</ValueSuffix>
-          </>
+        footer={
+          stats.untrackedDays > 0 ? (
+            <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+              {stats.untrackedDays} {daysWord(stats.untrackedDays)} offen
+            </p>
+          ) : null
         }
       />
       <YearStatCard
         icon={CheckCircle2}
         iconClassName="text-emerald-500"
-        label="Erledigte Einträge"
+        label="Erfolgsquote"
         value={
           <>
-            {stats.successEntries} <ValueSuffix>{`(${stats.successRate} %)`}</ValueSuffix>
+            {stats.successRate} <ValueSuffix>%</ValueSuffix>
           </>
         }
         footer={
@@ -53,7 +49,7 @@ export function YearStatCards({ stats }: Props) {
       <YearStatCard
         icon={Sparkles}
         iconClassName="text-sky-500"
-        label="Alle Habits erledigt"
+        label="Perfekte Tage"
         value={
           <>
             {stats.allCompletedDays} <ValueSuffix>{daysWord(stats.allCompletedDays)}</ValueSuffix>

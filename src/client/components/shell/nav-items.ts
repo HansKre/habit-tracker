@@ -7,3 +7,8 @@ export const NAV_ITEMS = [
 ] as const;
 
 export type NavItem = (typeof NAV_ITEMS)[number];
+
+/** Exact match for "/", otherwise also matches nested paths (e.g. /history/abc). */
+export function isNavItemActive(pathname: string, to: NavItem['to']): boolean {
+  return to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`);
+}

@@ -11,10 +11,8 @@ export function HistoryHeader({ actions }: Props) {
       data-testid="history-header"
     >
       <div>
-        <p className="text-sm font-medium text-primary">Tagesbasierte Jahresübersicht</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
-          Jahreskalender & Statistik
-        </h1>
+        <p className="text-sm font-medium text-primary">Serien, Verlauf & Tage</p>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">Statistik</h1>
       </div>
       {actions}
     </section>

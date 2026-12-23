@@ -3,7 +3,6 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  lazyRouteComponent,
   Navigate,
   Outlet,
 } from '@tanstack/react-router';
@@ -11,12 +10,15 @@ import { isValidDateKey } from '@shared/schemas';
 import { LoadingScreen } from '@/components/routing/LoadingScreen';
 import { ProtectedShell } from '@/components/routing/ProtectedShell';
 import { PublicOnlyRoute } from '@/components/routing/PublicOnlyRoute';
+import { validateHistorySearch, validateYearSearch } from '@/lib/history-search';
+import { lazyNamed } from '@/lib/lazy-named';
 
-const LoginPage = lazyRouteComponent(() => import('@/pages/LoginPage'), 'LoginPage');
-const TodayPage = lazyRouteComponent(() => import('@/pages/TodayPage'), 'TodayPage');
-const HistoryPage = lazyRouteComponent(() => import('@/pages/HistoryPage'), 'HistoryPage');
-const PrivacyPage = lazyRouteComponent(() => import('@/pages/PrivacyPage'), 'PrivacyPage');
-const SettingsPage = lazyRouteComponent(() => import('@/pages/SettingsPage'), 'SettingsPage');
+const LoginPage = lazyNamed(() => import('@/pages/LoginPage'), 'LoginPage');
+const TodayPage = lazyNamed(() => import('@/pages/TodayPage'), 'TodayPage');
+const HistoryPage = lazyNamed(() => import('@/pages/HistoryPage'), 'HistoryPage');
+const PrivacyPage = lazyNamed(() => import('@/pages/PrivacyPage'), 'PrivacyPage');
+const HabitDetailPage = lazyNamed(() => import('@/pages/HabitDetailPage'), 'HabitDetailPage');
+const SettingsPage = lazyNamed(() => import('@/pages/SettingsPage'), 'SettingsPage');
 
 const rootRoute = createRootRoute({
   component: () => <Outlet />,
@@ -48,7 +50,15 @@ const todayRoute = createRoute({
 const historyRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/history',
+  validateSearch: validateHistorySearch,
   component: () => <ProtectedShell>{() => <HistoryPage />}</ProtectedShell>,
+});
+
+const historyHabitRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/history/$habitId',
+  validateSearch: validateYearSearch,
+  component: () => <ProtectedShell>{() => <HabitDetailPage />}</ProtectedShell>,
 });
 
 const settingsRoute = createRoute({
@@ -71,6 +81,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   todayRoute,
   historyRoute,
+  historyHabitRoute,
   settingsRoute,
   privacyRoute,
 ]);

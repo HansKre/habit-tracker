@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { cn } from '@/lib/utils';
-import { NAV_ITEMS } from './nav-items';
+import { isNavItemActive, NAV_ITEMS } from './nav-items';
 import { usePathname } from './use-pathname';
 
 export function DesktopNav() {
@@ -17,7 +17,7 @@ export function DesktopNav() {
           to={to}
           className={cn(
             'inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
-            pathname === to
+            isNavItemActive(pathname, to)
               ? 'bg-secondary text-foreground'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground',
           )}
