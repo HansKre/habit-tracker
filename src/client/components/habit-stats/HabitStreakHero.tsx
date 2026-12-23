@@ -1,4 +1,4 @@
-import { CalendarRange, Flame, Percent, Trophy } from 'lucide-react';
+import { CalendarRange, Flame, Percent, Trophy, XCircle } from 'lucide-react';
 import { StatTile } from '@/components/common/StatTile';
 import { DaysValue } from './DaysValue';
 import { RATE_WINDOW_DAYS, type HabitStats } from './use-habit-stats';
@@ -16,8 +16,12 @@ function formatRate(rate: HabitStats['rateYear']): string {
 
 export function HabitStreakHero({ stats, year }: Props) {
   const { streaks, rateLast30, rateYear } = stats;
+  const failDays = rateYear.trackedDays - rateYear.successDays;
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="habit-streak-hero">
+    <div
+      className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
+      data-testid="habit-streak-hero"
+    >
       <StatTile
         icon={Flame}
         iconClassName="text-amber-500"
@@ -47,6 +51,14 @@ export function HabitStreakHero({ stats, year }: Props) {
         label={`Jahr ${year}`}
         value={formatRate(rateYear)}
         hint={`${rateYear.successDays} / ${rateYear.trackedDays} erfasste Tage`}
+        className={TILE_CLASS}
+      />
+      <StatTile
+        icon={XCircle}
+        iconClassName="text-red-500"
+        label={`Fail-Tage ${year}`}
+        value={<DaysValue count={failDays} />}
+        hint={`von ${rateYear.trackedDays} erfassten Tagen`}
         className={TILE_CLASS}
       />
     </div>
