@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { YearStatCardOverlayButton } from './YearStatCardOverlayButton';
 
 type Props = {
   icon: LucideIcon;
@@ -10,6 +11,8 @@ type Props = {
   value: ReactNode;
   footer?: ReactNode;
   tone?: 'default' | 'warning';
+  /** Makes the whole card clickable (e.g. to open a drill-down list). */
+  onClick?: () => void;
 };
 
 export function YearStatCard({
@@ -19,13 +22,19 @@ export function YearStatCard({
   value,
   footer,
   tone = 'default',
+  onClick,
 }: Props) {
   const isWarning = tone === 'warning';
   return (
     <Card
-      className={cn('p-3 sm:p-4', isWarning && 'border-amber-500/30 bg-amber-500/[0.04]')}
+      className={cn(
+        'relative p-3 sm:p-4',
+        isWarning && 'border-amber-500/30 bg-amber-500/[0.04]',
+        onClick && 'hover:border-primary/40 hover:shadow-md',
+      )}
       data-testid="year-stat-card"
     >
+      {onClick ? <YearStatCardOverlayButton label={label} onClick={onClick} /> : null}
       <div
         className={cn(
           'flex items-center gap-1.5 text-xs',
