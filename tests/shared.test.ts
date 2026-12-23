@@ -548,3 +548,60 @@ describe('habit heatmap helpers', () => {
     ).toBe(true);
   });
 });
+
+describe('habit day state', () => {
+  it('maps entries and missing days to heatmap states', async () => {
+    const { getHabitDayState, getHabitDayLabel } = await import('@/lib/habit-day-state');
+    const { formatUtcMsToDateKey } = await import('@shared/stats');
+    const comment = {
+      habitType: 'comment' as const,
+      createdAt: Date.UTC(2026, 0, 10),
+      archivedAt: null,
+    };
+    const counter = { ...comment, habitType: 'large_counter' as const };
+    const today = '2026-05-10';
+    const state = (habit: typeof comment | typeof counter, entry: unknown, date: string) =>
+      getHabitDayState(
+        habit,
+        entry as Parameters<typeof getHabitDayState>[1],
+        date,
+        today,
+        formatUtcMsToDateKey,
+      );
+    const entry = (status: 'success' | 'missed' | 'super_fail', count: number | null = null) => ({
+      habitId: 'h',
+      status,
+      count,
+      note: null,
+    });
+
+    expect(state(comment, entry('success'), '2026-05-01').kind).toBe('success');
+    expect(state(comment, entry('missed'), '2026-05-01').kind).toBe('missed');
+    expect(state(comment, entry('super_fail'), '2026-05-01').kind).toBe('super_fail');
+    expect(state(comment, undefined, '2026-05-01').kind).toBe('untracked');
+    expect(state(comment, undefined, '2026-01-09').kind).toBe('inactive');
+    expect(state(comment, undefined, '2025-12-31').kind).toBe('inactive');
+    expect(state(comment, entry('success'), '2026-05-11').kind).toBe('future');
+    expect(state(counter, entry('success', 0), '2026-05-01')).toEqual({
+      kind: 'success',
+      count: 0,
+    });
+    expect(state(counter, entry('missed', 250), '2026-05-01')).toEqual({
+      kind: 'counter',
+      count: 250,
+    });
+
+    const untracked = state(comment, undefined, '2026-05-01');
+    expect(getHabitDayLabel(comment, undefined, untracked, '2026-05-01')).toBe(
+      '01.05.2026 · Nicht erfasst',
+    );
+    expect(
+      getHabitDayLabel(
+        comment,
+        entry('success'),
+        state(comment, entry('success'), '2026-05-01'),
+        '2026-05-01',
+      ),
+    ).toBe('01.05.2026 · Erledigt');
+  });
+});
