@@ -1,18 +1,15 @@
-import type { HabitColor } from '@shared/schemas';
 import type { WinningStreakDto } from '@shared/stats';
-import { HABIT_COLOR_META } from '@/lib/habit-meta';
+import { SUCCESS_CELL_CLASS } from './heat-cell-styles';
 import { StreakListItem } from './StreakListItem';
 
 type Props = {
   streaks: WinningStreakDto[];
   longestStreak: number;
-  color: HabitColor;
   onSelectDay: (dateKey: string) => void;
 };
 
-export function StreakList({ streaks, longestStreak, color, onSelectDay }: Props) {
+export function StreakList({ streaks, longestStreak, onSelectDay }: Props) {
   const maxLen = Math.max(1, longestStreak);
-  const swatchClass = HABIT_COLOR_META[color].swatch;
   return (
     <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1" data-testid="streak-list">
       {streaks.map((streak) => (
@@ -20,7 +17,7 @@ export function StreakList({ streaks, longestStreak, color, onSelectDay }: Props
           key={`${streak.startDate}-${streak.endDate}`}
           streak={streak}
           barWidth={Math.max(8, Math.round((streak.length / maxLen) * 100))}
-          swatchClass={swatchClass}
+          swatchClass={SUCCESS_CELL_CLASS}
           onSelect={() => onSelectDay(streak.endDate)}
         />
       ))}

@@ -30,11 +30,14 @@ export function MonthBar({ year, month, maxMonthly, isFuture }: Props) {
       <div className="flex h-20 w-full items-end justify-center rounded-md bg-muted/40 p-0.5">
         {month.total > 0 ? (
           <div
-            className="w-full rounded-sm bg-rose-500/80 transition-all dark:bg-rose-500/75"
+            className="w-full rounded-sm bg-red-500/80 transition-all dark:bg-red-500/75"
             style={{ height: `${heightPct}%` }}
           />
         ) : month.zeroDays > 0 ? (
-          <div className="mb-1 h-2 w-2 rounded-full bg-emerald-500" aria-label="Kein Fail" />
+          <div
+            className="h-full w-full rounded-sm bg-emerald-500/80 dark:bg-emerald-500/75"
+            aria-label="Kein Fail"
+          />
         ) : null}
       </div>
       <span className="text-[10px] text-muted-foreground">{name}</span>

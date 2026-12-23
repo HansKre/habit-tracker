@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import type { HabitColor } from '@shared/schemas';
 import type { HabitWinningStreaksDto } from '@shared/stats';
 import { SegmentedToggle } from '@/components/common/SegmentedToggle';
 import { SectionCard } from './SectionCard';
@@ -9,7 +8,6 @@ type StreakSort = 'newest' | 'longest';
 
 type Props = {
   stats: HabitWinningStreaksDto;
-  color: HabitColor;
   onSelectDay: (dateKey: string) => void;
 };
 
@@ -18,7 +16,7 @@ const SORT_OPTIONS = [
   { value: 'longest', label: 'Längste' },
 ] as const;
 
-export function StreakTimeline({ stats, color, onSelectDay }: Props) {
+export function StreakTimeline({ stats, onSelectDay }: Props) {
   const [sortBy, setSortBy] = useState<StreakSort>('newest');
 
   const sortedStreaks = useMemo(() => {
@@ -55,7 +53,6 @@ export function StreakTimeline({ stats, color, onSelectDay }: Props) {
         <StreakList
           streaks={sortedStreaks}
           longestStreak={stats.longestStreak}
-          color={color}
           onSelectDay={onSelectDay}
         />
       )}
