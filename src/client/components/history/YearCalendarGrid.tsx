@@ -1,9 +1,6 @@
 import { useMemo } from 'react';
 import type { HabitDto } from '@shared/schemas';
-import { isCounterHabitType } from '@shared/stats';
-import { useHabitTypeFlags } from '@/lib/use-habit-type-flags';
 import { CalendarLegend } from './CalendarLegend';
-import { CounterHeatLegend } from './CounterHeatLegend';
 import { MonthCalendarCard } from './MonthCalendarCard';
 import type { CalendarEntries, CalendarLookup } from './types';
 
@@ -12,7 +9,6 @@ type Props = CalendarLookup & {
   todayKey: string;
   habits: HabitDto[];
   entriesByDate: CalendarEntries;
-  highlightedHabitId: string | null;
   onSelectDay: (dateKey: string) => void;
 };
 
@@ -25,12 +21,8 @@ export function YearCalendarGrid({
   habitById,
   maxCountByHabitId,
   entriesByDate,
-  highlightedHabitId,
   onSelectDay,
 }: Props) {
-  const flags = useHabitTypeFlags(habits);
-  const highlightedHabit = highlightedHabitId ? habitById.get(highlightedHabitId) : undefined;
-
   const visibleMonthIndices = useMemo(() => {
     const started = MONTHS_DESC.filter(
       (monthIdx) => `${year}-${String(monthIdx + 1).padStart(2, '0')}-01` <= todayKey,
@@ -40,14 +32,7 @@ export function YearCalendarGrid({
 
   return (
     <div className="space-y-3" data-testid="year-calendar-grid">
-      {highlightedHabit && isCounterHabitType(highlightedHabit.habitType) ? (
-        <CounterHeatLegend habitType={highlightedHabit.habitType} />
-      ) : (
-        <CalendarLegend
-          flags={flags}
-          showCommentMarkers={flags.hasCommentHabit || habits.length === 0}
-        />
-      )}
+      <CalendarLegend />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {visibleMonthIndices.map((monthIndex0) => (
           <MonthCalendarCard
@@ -59,7 +44,6 @@ export function YearCalendarGrid({
             habitById={habitById}
             maxCountByHabitId={maxCountByHabitId}
             entriesByDate={entriesByDate}
-            highlightedHabitId={highlightedHabitId}
             onSelectDay={onSelectDay}
           />
         ))}

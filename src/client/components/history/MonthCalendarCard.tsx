@@ -3,6 +3,7 @@ import { MIN_TRACKING_DATE, type HabitDto } from '@shared/schemas';
 import { buildMonthDateKeys, getMonthWeekdayOffsetMondayFirst } from '@shared/stats';
 import { Card, CardContent } from '@/components/ui/card';
 import { CalendarDayCell } from './CalendarDayCell';
+import { getDayCompletion } from './day-completion';
 import { MonthCalendarHeader } from './MonthCalendarHeader';
 import { OutOfRangeDayCell } from './OutOfRangeDayCell';
 import type { CalendarEntries, CalendarLookup } from './types';
@@ -14,7 +15,6 @@ type Props = CalendarLookup & {
   todayKey: string;
   habits: HabitDto[];
   entriesByDate: CalendarEntries;
-  highlightedHabitId: string | null;
   onSelectDay: (dateKey: string) => void;
 };
 
@@ -26,7 +26,6 @@ export function MonthCalendarCard({
   habitById,
   maxCountByHabitId,
   entriesByDate,
-  highlightedHabitId,
   onSelectDay,
 }: Props) {
   const monthDays = useMemo(() => buildMonthDateKeys(year, monthIndex0), [year, monthIndex0]);
@@ -39,7 +38,6 @@ export function MonthCalendarCard({
 
   const elapsedDays = monthDays.filter(isInRange);
   const trackedCount = elapsedDays.filter((d) => (entriesByDate[d]?.length ?? 0) > 0).length;
-  const highlightedHabit = highlightedHabitId ? (habitById.get(highlightedHabitId) ?? null) : null;
 
   function sortedEntries(dateKey: string) {
     const order = (habitId: string) => habitOrderIndex.get(habitId) ?? Number.MAX_SAFE_INTEGER;
@@ -66,7 +64,7 @@ export function MonthCalendarCard({
                 dateKey={dateKey}
                 isToday={dateKey === todayKey}
                 entries={sortedEntries(dateKey)}
-                highlightedHabit={highlightedHabit}
+                completion={getDayCompletion(habits, entriesByDate[dateKey] ?? [], dateKey)}
                 habitById={habitById}
                 maxCountByHabitId={maxCountByHabitId}
                 onSelect={() => onSelectDay(dateKey)}
