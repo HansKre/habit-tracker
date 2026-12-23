@@ -30,8 +30,7 @@ export function isSwMessage(value: unknown): value is SwMessage {
 }
 
 export type SwClientMessage =
-  | { type: 'API_CACHE_UPDATED'; url: string }
-  | { type: 'AUTH_INVALIDATED' };
+  { type: 'API_CACHE_UPDATED'; url: string } | { type: 'AUTH_INVALIDATED' };
 
 export function isSwClientMessage(value: unknown): value is SwClientMessage {
   if (typeof value !== 'object' || value === null || !('type' in value)) {
@@ -47,8 +46,7 @@ export function isSwClientMessage(value: unknown): value is SwClientMessage {
 }
 
 export type FetchWithTimeoutResult =
-  | { timedOut: false; response: Response }
-  | { timedOut: true; networkPromise: Promise<Response> };
+  { timedOut: false; response: Response } | { timedOut: true; networkPromise: Promise<Response> };
 
 export async function raceWithTimeout(
   networkPromise: Promise<Response>,

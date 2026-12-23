@@ -323,9 +323,7 @@ describe('getQueryKeyForApiUrl', () => {
   it('maps API URLs to the matching TanStack Query keys', () => {
     expect(getQueryKeyForApiUrl('https://habits.example.com/api/auth/me')).toEqual(queryKeys.me);
     expect(
-      getQueryKeyForApiUrl(
-        'https://habits.example.com/api/habits/days?cursor=2026-12-22&limit=14',
-      ),
+      getQueryKeyForApiUrl('https://habits.example.com/api/habits/days?cursor=2026-12-22&limit=14'),
     ).toEqual(DAYS_FEED_KEY);
     expect(
       getQueryKeyForApiUrl('https://habits.example.com/api/habits/calendar?year=2026'),

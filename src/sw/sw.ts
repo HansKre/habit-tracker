@@ -55,7 +55,10 @@ async function broadcastToClients(message: SwClientMessage): Promise<void> {
   }
 }
 
-async function findCachedApiResponse(cache: Cache, request: Request): Promise<Response | undefined> {
+async function findCachedApiResponse(
+  cache: Cache,
+  request: Request,
+): Promise<Response | undefined> {
   const exact = await cache.match(request);
   if (exact) {
     return exact;
