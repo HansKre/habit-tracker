@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { cn } from '@/lib/utils';
-import { NAV_ITEMS } from './nav-items';
+import { isNavItemActive, NAV_ITEMS } from './nav-items';
 import { usePathname } from './use-pathname';
 
 export function MobileNav() {
@@ -18,7 +18,7 @@ export function MobileNav() {
             to={to}
             className={cn(
               'flex flex-col items-center justify-center gap-1 py-2.5 text-xs font-medium transition-colors',
-              pathname === to ? 'text-primary' : 'text-muted-foreground',
+              isNavItemActive(pathname, to) ? 'text-primary' : 'text-muted-foreground',
             )}
           >
             <Icon className="h-5 w-5" aria-hidden="true" />
