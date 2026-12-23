@@ -62,6 +62,11 @@ export const dateStringSchema = z
   .string()
   .refine(isValidDateKey, 'Bitte ein gültiges Datum im Format JJJJ-MM-TT angeben.');
 
+const trackingStartDateSchema = dateStringSchema.refine(
+  (value) => value >= MIN_TRACKING_DATE,
+  `Der Tracking-Start darf nicht vor dem ${MIN_TRACKING_DATE} liegen.`,
+);
+
 export const habitIconSchema = z.enum(HABIT_ICONS);
 export const habitColorSchema = z.enum(HABIT_COLORS);
 export const habitTypeSchema = z.enum(HABIT_TYPES);
@@ -94,6 +99,8 @@ export const createHabitSchema = z.object({
   icon: habitIconSchema.default('check-circle'),
   color: habitColorSchema.default('emerald'),
   habitType: habitTypeSchema.default('comment'),
+  /** Defaults to the creation day. */
+  trackingStartDate: trackingStartDateSchema.optional(),
 });
 
 export type CreateHabitInput = z.input<typeof createHabitSchema>;
@@ -107,6 +114,7 @@ export const updateHabitSchema = z
     color: habitColorSchema.optional(),
     habitType: habitTypeSchema.optional(),
     archived: z.boolean().optional(),
+    trackingStartDate: trackingStartDateSchema.optional(),
     /** Required when changing habitType of a habit that already has entries. */
     convertEntries: z.boolean().optional(),
   })
@@ -164,6 +172,8 @@ export type HabitDto = {
   targetType: string;
   habitType: HabitType;
   archivedAt: number | null;
+  /** YYYY-MM-DD from which the habit counts in statistics. */
+  trackingStartDate: string;
   createdAt: number;
   updatedAt: number;
 };
