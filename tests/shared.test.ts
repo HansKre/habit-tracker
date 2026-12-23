@@ -9,6 +9,10 @@ import {
   buildDateRange,
   buildDescendingDatePage,
   buildMonthDateKeys,
+  buildWeekColumns,
+  buildWeekColumnsBetween,
+  calculateDayCompletion,
+  calculateHabitSuccessRate,
   calculateHabitCounterSummary,
   calculateHabitWinningStreaks,
   calculateYearDayStats,
@@ -17,6 +21,7 @@ import {
   getDaysInMonth,
   getEffectiveCount,
   getMonthWeekdayOffsetMondayFirst,
+  isHabitActiveOnDate,
   isImplicitCounterSuccessDate,
   shiftDateKey,
 } from '@shared/stats';
@@ -460,5 +465,86 @@ describe('entry status labels', () => {
     expect(getEntryStatusLabel('large_counter', { status: 'missed', count: 1250 })).toMatch(
       /^1\.250 \(Fail\)$/,
     );
+  });
+});
+
+describe('habit heatmap helpers', () => {
+  it('builds Monday-first week columns ending with the week of the end date', () => {
+    // 2027-01-06 is a Wednesday.
+    const columns = buildWeekColumns('2027-01-06', 2);
+    expect(columns).toHaveLength(2);
+    expect(columns[0]).toEqual([
+      '2026-12-28',
+      '2026-12-29',
+      '2026-12-30',
+      '2026-12-31',
+      '2027-01-01',
+      '2027-01-02',
+      '2027-01-03',
+    ]);
+    expect(columns[1]?.[0]).toBe('2027-01-04');
+    expect(columns[1]?.[6]).toBe('2027-01-10');
+    expect(buildWeekColumns('2027-01-06', 0)).toEqual([]);
+  });
+
+  it('covers a whole year with week columns including partial weeks', () => {
+    const columns = buildWeekColumnsBetween('2026-01-01', '2026-12-31');
+    expect(columns[0]?.[0]).toBe('2025-12-29');
+    expect(columns.at(-1)).toContain('2026-12-31');
+    expect(columns).toHaveLength(53);
+    expect(columns.every((col) => col.length === 7)).toBe(true);
+    expect(buildWeekColumnsBetween('2026-02-01', '2026-01-01')).toEqual([]);
+  });
+
+  it('calculates success rate over tracked days within a range', () => {
+    const entries = {
+      '2026-03-01': [{ habitId: 'a', status: 'success' as const }],
+      '2026-03-02': [{ habitId: 'a', status: 'missed' as const }],
+      '2026-03-03': [{ habitId: 'b', status: 'success' as const }],
+      '2026-03-04': [{ habitId: 'a', status: 'success' as const }],
+      '2026-04-01': [{ habitId: 'a', status: 'success' as const }],
+    };
+    expect(calculateHabitSuccessRate('a', entries, '2026-03-01', '2026-03-31')).toEqual({
+      trackedDays: 3,
+      successDays: 2,
+      rate: 67,
+    });
+    expect(calculateHabitSuccessRate('c', entries, '2026-03-01', '2026-03-31')).toEqual({
+      trackedDays: 0,
+      successDays: 0,
+      rate: 0,
+    });
+  });
+
+  it('calculates day completion against a set of habits', () => {
+    const entries = [
+      { habitId: 'a', status: 'success' as const },
+      { habitId: 'b', status: 'super_fail' as const },
+      { habitId: 'x', status: 'success' as const },
+    ];
+    expect(calculateDayCompletion(entries, new Set(['a', 'b']))).toEqual({
+      ratio: 0.5,
+      successCount: 1,
+      hasSuperFail: true,
+    });
+    expect(calculateDayCompletion(entries, new Set()).ratio).toBe(0);
+    expect(calculateDayCompletion(entries.slice(0, 1), new Set(['a'])).ratio).toBe(1);
+  });
+
+  it('checks whether a habit is active on a date', () => {
+    const created = Date.UTC(2026, 2, 10);
+    const archived = Date.UTC(2026, 5, 1);
+    expect(isHabitActiveOnDate({ createdAt: created, archivedAt: null }, '2026-03-09')).toBe(false);
+    expect(isHabitActiveOnDate({ createdAt: created, archivedAt: null }, '2026-03-10')).toBe(true);
+    expect(isHabitActiveOnDate({ createdAt: created, archivedAt: archived }, '2026-06-01')).toBe(
+      true,
+    );
+    expect(isHabitActiveOnDate({ createdAt: created, archivedAt: archived }, '2026-06-02')).toBe(
+      false,
+    );
+    // Habits created before tracking started count from MIN_TRACKING_DATE.
+    expect(
+      isHabitActiveOnDate({ createdAt: Date.UTC(2025, 0, 1), archivedAt: null }, '2026-01-01'),
+    ).toBe(true);
   });
 });
