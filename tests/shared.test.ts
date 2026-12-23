@@ -330,32 +330,32 @@ describe('day-based calendar and annual statistics helpers', () => {
     ]);
   });
 
-  it('treats both small_counter and large_counter habits as implicitly fulfilled (0 = success) starting at their createdAt date', () => {
-    const createdAt = Date.UTC(2026, 4, 2, 9, 0, 0); // 2026-05-02
+  it('treats both small_counter and large_counter habits as implicitly fulfilled (0 = success) starting at their tracking start date', () => {
+    const trackingStartDate = '2026-05-02';
     const archivedAt = Date.UTC(2026, 4, 5, 18, 0, 0); // 2026-05-05
 
     const activeLarge = {
       id: 'lc-1',
       habitType: 'large_counter' as const,
-      createdAt,
+      trackingStartDate,
       archivedAt: null,
     };
     const archivedLarge = {
       id: 'lc-2',
       habitType: 'large_counter' as const,
-      createdAt,
+      trackingStartDate,
       archivedAt,
     };
     const smallHabit = {
       id: 'sc-1',
       habitType: 'small_counter' as const,
-      createdAt,
+      trackingStartDate,
       archivedAt: null,
     };
     const commentHabit = {
       id: 'ch-1',
       habitType: 'comment' as const,
-      createdAt,
+      trackingStartDate,
       archivedAt: null,
     };
 
@@ -372,7 +372,7 @@ describe('day-based calendar and annual statistics helpers', () => {
     expect(isImplicitCounterSuccessDate(archivedLarge, '2026-05-05', '2026-05-06')).toBe(true);
     expect(isImplicitCounterSuccessDate(archivedLarge, '2026-05-06', '2026-05-06')).toBe(false);
 
-    const legacyHabit = { ...smallHabit, createdAt: Date.UTC(2025, 5, 1) };
+    const legacyHabit = { ...smallHabit, trackingStartDate: '2025-06-01' };
     expect(isImplicitCounterSuccessDate(legacyHabit, '2025-12-31', '2026-05-06')).toBe(false);
     expect(isImplicitCounterSuccessDate(legacyHabit, '2026-01-01', '2026-05-06')).toBe(true);
 
@@ -532,19 +532,23 @@ describe('habit heatmap helpers', () => {
   });
 
   it('checks whether a habit is active on a date', () => {
-    const created = Date.UTC(2026, 2, 10);
+    const created = '2026-03-10';
     const archived = Date.UTC(2026, 5, 1);
-    expect(isHabitActiveOnDate({ createdAt: created, archivedAt: null }, '2026-03-09')).toBe(false);
-    expect(isHabitActiveOnDate({ createdAt: created, archivedAt: null }, '2026-03-10')).toBe(true);
-    expect(isHabitActiveOnDate({ createdAt: created, archivedAt: archived }, '2026-06-01')).toBe(
-      true,
-    );
-    expect(isHabitActiveOnDate({ createdAt: created, archivedAt: archived }, '2026-06-02')).toBe(
-      false,
-    );
+    expect(
+      isHabitActiveOnDate({ trackingStartDate: created, archivedAt: null }, '2026-03-09'),
+    ).toBe(false);
+    expect(
+      isHabitActiveOnDate({ trackingStartDate: created, archivedAt: null }, '2026-03-10'),
+    ).toBe(true);
+    expect(
+      isHabitActiveOnDate({ trackingStartDate: created, archivedAt: archived }, '2026-06-01'),
+    ).toBe(true);
+    expect(
+      isHabitActiveOnDate({ trackingStartDate: created, archivedAt: archived }, '2026-06-02'),
+    ).toBe(false);
     // Habits created before tracking started count from MIN_TRACKING_DATE.
     expect(
-      isHabitActiveOnDate({ createdAt: Date.UTC(2025, 0, 1), archivedAt: null }, '2026-01-01'),
+      isHabitActiveOnDate({ trackingStartDate: '2025-01-01', archivedAt: null }, '2026-01-01'),
     ).toBe(true);
   });
 });
@@ -555,7 +559,7 @@ describe('habit day state', () => {
     const { formatUtcMsToDateKey } = await import('@shared/stats');
     const comment = {
       habitType: 'comment' as const,
-      createdAt: Date.UTC(2026, 0, 10),
+      trackingStartDate: '2026-01-10',
       archivedAt: null,
     };
     const counter = { ...comment, habitType: 'large_counter' as const };
@@ -580,6 +584,8 @@ describe('habit day state', () => {
     expect(state(comment, entry('super_fail'), '2026-05-01').kind).toBe('super_fail');
     expect(state(comment, undefined, '2026-05-01').kind).toBe('untracked');
     expect(state(comment, undefined, '2026-01-09').kind).toBe('inactive');
+    // Entries before the tracking start don't count.
+    expect(state(comment, entry('missed'), '2026-01-09').kind).toBe('inactive');
     expect(state(comment, undefined, '2025-12-31').kind).toBe('inactive');
     expect(state(comment, entry('success'), '2026-05-11').kind).toBe('future');
     expect(state(counter, entry('success', 0), '2026-05-01')).toEqual({

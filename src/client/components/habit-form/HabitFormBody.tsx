@@ -6,6 +6,7 @@ import { ColorPicker } from './ColorPicker';
 import { HabitTypeRadioGroup } from './HabitTypeRadioGroup';
 import { IconPicker } from './IconPicker';
 import { TextField } from './TextField';
+import { TrackingStartField } from './TrackingStartField';
 import { TypeConversionDialog } from './TypeConversionDialog';
 import { useHabitForm } from './use-habit-form';
 
@@ -31,7 +32,7 @@ export function HabitFormBody({ habit, onClose }: Props) {
         <DialogTitle>{isEdit ? 'Habit bearbeiten' : 'Neuen Habit anlegen'}</DialogTitle>
         <DialogDescription>
           {isEdit
-            ? 'Passe Name, Beschreibung, Art, Icon oder Farbe deines Habits an.'
+            ? 'Passe Name, Beschreibung, Art, Statistik-Start, Icon oder Farbe deines Habits an.'
             : 'Definiere eine klare tägliche Gewohnheit und wähle die passende Erfassungsart.'}
         </DialogDescription>
       </DialogHeader>
@@ -66,6 +67,11 @@ export function HabitFormBody({ habit, onClose }: Props) {
           maxLength={240}
           error={fieldErrors.description}
           multiline
+        />
+        <TrackingStartField
+          value={values.trackingStartDate}
+          onChange={setters.setTrackingStartDate}
+          error={fieldErrors.trackingStartDate}
         />
         <IconPicker value={values.icon} color={values.color} onChange={setters.setIcon} />
         <ColorPicker value={values.color} onChange={setters.setColor} />

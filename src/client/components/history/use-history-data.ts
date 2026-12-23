@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { MIN_TRACKING_DATE, MIN_TRACKING_YEAR, type HabitDto } from '@shared/schemas';
 import {
   calculateYearDayStats,
+  dropEntriesBeforeTrackingStart,
   expandImplicitCounterEntries,
   formatLocalDateKeyFromMs,
   getEffectiveCount,
@@ -19,7 +20,7 @@ export function useHistoryData(selectedYear: number, todayKey: string) {
     () =>
       expandImplicitCounterEntries(
         habits,
-        data?.entriesByDate ?? {},
+        dropEntriesBeforeTrackingStart(habits, data?.entriesByDate ?? {}),
         `${selectedYear}-01-01`,
         `${selectedYear}-12-31`,
         todayKey,
@@ -45,7 +46,7 @@ export function useHistoryData(selectedYear: number, todayKey: string) {
     }
     return expandImplicitCounterEntries(
       mergedCalendars.habits,
-      mergedCalendars.entriesByDate,
+      dropEntriesBeforeTrackingStart(mergedCalendars.habits, mergedCalendars.entriesByDate),
       MIN_TRACKING_DATE,
       `${selectedYear}-12-31`,
       todayKey,

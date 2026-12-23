@@ -53,7 +53,7 @@ export function HabitDetailContent({
           onSelectDay={onSelectDay}
         />
       ) : null}
-      <StreakTimeline stats={stats.streaks} color={habit.color} onSelectDay={onSelectDay} />
+      <StreakTimeline stats={stats.streaks} onSelectDay={onSelectDay} />
     </div>
   );
 }

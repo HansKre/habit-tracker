@@ -40,6 +40,8 @@ export const habits = sqliteTable(
       .notNull()
       .default('comment'),
     archivedAt: integer('archived_at'),
+    /** YYYY-MM-DD from which the habit counts in statistics. */
+    trackingStartDate: text('tracking_start_date'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },

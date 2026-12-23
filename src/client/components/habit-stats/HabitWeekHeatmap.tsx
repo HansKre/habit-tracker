@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import type { HabitDto } from '@shared/schemas';
-import { buildWeekColumns } from '@shared/stats';
+import { buildWeekColumnsBetween, shiftDateKey, shiftDateKeyByMonths } from '@shared/stats';
 import type { CalendarEntries } from '@/components/history/types';
 import { HabitHeatmap } from './HabitHeatmap';
+import { HeatmapRangeLabel } from './HeatmapRangeLabel';
 
 type Props = {
   habit: HabitDto;
@@ -12,7 +13,7 @@ type Props = {
   maxCount: number;
 };
 
-export const OVERVIEW_WEEKS = 13;
+export const OVERVIEW_MONTHS = 3;
 
 export function HabitWeekHeatmap({
   habit,
@@ -21,14 +22,18 @@ export function HabitWeekHeatmap({
   referenceDate,
   maxCount,
 }: Props) {
-  const columns = useMemo(() => buildWeekColumns(referenceDate, OVERVIEW_WEEKS), [referenceDate]);
   const range = useMemo(
-    () => ({ from: columns[0]?.[0] ?? referenceDate, to: referenceDate }),
-    [columns, referenceDate],
+    () => ({
+      from: shiftDateKey(shiftDateKeyByMonths(referenceDate, -OVERVIEW_MONTHS), 1),
+      to: referenceDate,
+    }),
+    [referenceDate],
   );
+  const columns = useMemo(() => buildWeekColumnsBetween(range.from, range.to), [range]);
 
   return (
-    <div data-testid="habit-week-heatmap">
+    <div className="space-y-2" data-testid="habit-week-heatmap">
+      <HeatmapRangeLabel months={OVERVIEW_MONTHS} from={range.from} to={range.to} />
       <HabitHeatmap
         habit={habit}
         columns={columns}

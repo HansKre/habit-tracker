@@ -37,7 +37,7 @@ export function HeatmapColumn({
         return (
           <HeatCell
             key={dateKey}
-            className={getHeatCellClass(state, habit.color, habit.habitType, maxCount)}
+            className={getHeatCellClass(state, habit.habitType, maxCount)}
             label={getHabitDayLabel(habit, entry, state, dateKey)}
             isToday={dateKey === todayKey}
             isHidden={isHidden}

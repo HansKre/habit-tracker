@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { formatLocalDateKey } from '@shared/stats';
 import {
   createHabitSchema,
   type CreateHabitInput,
@@ -15,9 +16,10 @@ export type FieldErrors = {
   name?: string;
   description?: string;
   habitType?: string;
+  trackingStartDate?: string;
 };
 
-const FIELD_KEYS = ['name', 'description', 'habitType'] as const;
+const FIELD_KEYS = ['name', 'description', 'habitType', 'trackingStartDate'] as const;
 type FieldKey = (typeof FIELD_KEYS)[number];
 
 function isFieldKey(value: unknown): value is FieldKey {
@@ -34,6 +36,9 @@ export function useHabitForm(habit: HabitDto | null | undefined, onDone: () => v
   const [habitType, setHabitTypeState] = useState<HabitType | null>(habit?.habitType ?? null);
   const [icon, setIcon] = useState<HabitIcon>(habit?.icon ?? 'check-circle');
   const [color, setColor] = useState<HabitColor>(habit?.color ?? 'emerald');
+  const [trackingStartDate, setTrackingStartDate] = useState(
+    habit?.trackingStartDate ?? formatLocalDateKey(),
+  );
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [pendingConversion, setPendingConversion] = useState<
     (PendingConversion & { data: CreateHabitInput }) | null
@@ -74,7 +79,12 @@ export function useHabitForm(habit: HabitDto | null | undefined, onDone: () => v
       icon,
       color,
       habitType,
+      trackingStartDate,
     });
+    if (trackingStartDate > formatLocalDateKey()) {
+      setFieldErrors({ trackingStartDate: 'Der Tracking-Start darf nicht in der Zukunft liegen.' });
+      return;
+    }
     if (!parsed.success) {
       const nextErrors: FieldErrors = {};
       for (const issue of parsed.error.issues) {
@@ -109,8 +119,8 @@ export function useHabitForm(habit: HabitDto | null | undefined, onDone: () => v
   }
 
   return {
-    values: { name, description, habitType, icon, color },
-    setters: { setName, setDescription, setHabitType, setIcon, setColor },
+    values: { name, description, habitType, icon, color, trackingStartDate },
+    setters: { setName, setDescription, setHabitType, setIcon, setColor, setTrackingStartDate },
     fieldErrors,
     isSubmitting: createHabit.isPending || updateHabit.isPending,
     isConverting: updateHabit.isPending,

@@ -2,6 +2,7 @@ import { MIN_TRACKING_DATE, type CalendarEntryDto, type HabitDto } from '@shared
 import {
   formatLocalDateKeyFromMs,
   getEffectiveCount,
+  getTrackingStartDate,
   isCounterHabitType,
   isHabitActiveOnDate,
 } from '@shared/stats';
@@ -17,7 +18,7 @@ export type HabitDayState = {
   count: number;
 };
 
-type DayHabit = Pick<HabitDto, 'habitType' | 'archivedAt' | 'createdAt'>;
+type DayHabit = Pick<HabitDto, 'habitType' | 'archivedAt' | 'trackingStartDate'>;
 
 /** Visual state of one habit on one day, as shown in heatmaps. */
 export function getHabitDayState(
@@ -30,7 +31,7 @@ export function getHabitDayState(
   if (dateKey > todayKey) {
     return { kind: 'future', count: 0 };
   }
-  if (dateKey < MIN_TRACKING_DATE) {
+  if (dateKey < MIN_TRACKING_DATE || dateKey < getTrackingStartDate(habit)) {
     return { kind: 'inactive', count: 0 };
   }
   if (!entry) {

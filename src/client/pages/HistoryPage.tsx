@@ -75,7 +75,7 @@ export function HistoryPage() {
           />
         ) : (
           <>
-            <YearStatCards stats={yearStats} />
+            <YearStatCards stats={yearStats} habitById={habitById} onSelectDay={setSelectedDay} />
             <HistoryTabs
               value={tab}
               onChange={(nextTab) => updateSearch({ tab: nextTab })}

@@ -20,7 +20,12 @@ import {
   type HabitEntryDto,
   type HabitType,
 } from '@shared/schemas';
-import { buildDescendingDatePage, getUtcDateKey, isCounterHabitType } from '@shared/stats';
+import {
+  buildDescendingDatePage,
+  formatUtcMsToDateKey,
+  getUtcDateKey,
+  isCounterHabitType,
+} from '@shared/stats';
 import type { AppDatabase } from '../db';
 import { habitEntries, habits, type HabitEntryRow, type HabitRow } from '../db/schema';
 import { serverDeleteEntryQuerySchema, serverUpsertEntrySchema } from '../lib/entry-date';
@@ -50,6 +55,7 @@ function toHabitDto(row: HabitRow): HabitDto {
     targetType: row.targetType,
     habitType: toHabitType(row.habitType),
     archivedAt: row.archivedAt,
+    trackingStartDate: row.trackingStartDate ?? formatUtcMsToDateKey(row.createdAt),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -243,6 +249,7 @@ export const habitRoutes = new Hono<AuthedEnv>()
       targetType: 'daily',
       habitType: body.habitType,
       archivedAt: null,
+      trackingStartDate: body.trackingStartDate ?? formatUtcMsToDateKey(now),
       createdAt: now,
       updatedAt: now,
     };
@@ -292,6 +299,7 @@ export const habitRoutes = new Hono<AuthedEnv>()
         color: body.color ?? existing.color,
         habitType: nextType,
         archivedAt: nextArchivedAt,
+        trackingStartDate: body.trackingStartDate ?? existing.trackingStartDate,
         updatedAt: now,
       })
       .where(and(eq(habits.id, habitId), eq(habits.userId, user.id)))

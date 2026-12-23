@@ -42,6 +42,16 @@ export function shiftDateKey(dateKey: string, deltaDays: number): string {
   return formatUtcMsToDateKey(parseDateKeyToUtcMs(dateKey) + deltaDays * MS_PER_DAY);
 }
 
+/** Same day `deltaMonths` months away, clamped to the target month's last day. */
+export function shiftDateKeyByMonths(dateKey: string, deltaMonths: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const monthIndex = (y ?? 1970) * 12 + (m ?? 1) - 1 + deltaMonths;
+  const year = Math.floor(monthIndex / 12);
+  const monthIndex0 = monthIndex - year * 12;
+  const day = Math.min(d ?? 1, getDaysInMonth(year, monthIndex0));
+  return formatUtcMsToDateKey(Date.UTC(year, monthIndex0, day));
+}
+
 export function diffDaysBetween(fromDateKey: string, toDateKey: string): number {
   return Math.round(
     (parseDateKeyToUtcMs(toDateKey) - parseDateKeyToUtcMs(fromDateKey)) / MS_PER_DAY,
@@ -64,24 +74,20 @@ export function isCounterHabitType(habitType: HabitType): boolean {
   return habitType === 'small_counter' || habitType === 'large_counter';
 }
 
-/** First day a counter habit counts as implicitly fulfilled: its creation day (≥ MIN_TRACKING_DATE). */
-function getImplicitCounterStartDate(
-  habit: Pick<HabitDto, 'createdAt'>,
-  formatDateFromMs: (ms: number) => string,
-): string {
-  const createdDate = formatDateFromMs(habit.createdAt);
-  return createdDate > MIN_TRACKING_DATE ? createdDate : MIN_TRACKING_DATE;
+/** First day the habit counts in statistics: its tracking start (≥ MIN_TRACKING_DATE). */
+export function getTrackingStartDate(habit: Pick<HabitDto, 'trackingStartDate'>): string {
+  return habit.trackingStartDate > MIN_TRACKING_DATE ? habit.trackingStartDate : MIN_TRACKING_DATE;
 }
 
 export function isImplicitCounterSuccessDate(
-  habit: Pick<HabitDto, 'habitType' | 'archivedAt' | 'createdAt'>,
+  habit: Pick<HabitDto, 'habitType' | 'archivedAt' | 'trackingStartDate'>,
   dateKey: string,
   todayKey: string,
   formatDateFromMs: (ms: number) => string = formatUtcMsToDateKey,
 ): boolean {
   if (
     !isCounterHabitType(habit.habitType) ||
-    dateKey < getImplicitCounterStartDate(habit, formatDateFromMs) ||
+    dateKey < getTrackingStartDate(habit) ||
     dateKey > todayKey
   ) {
     return false;
@@ -191,13 +197,13 @@ export function calculateDayCompletion(
   return { ratio, successCount, hasSuperFail };
 }
 
-/** Whether a habit exists on a day: from its creation (or MIN_TRACKING_DATE) until archived. */
+/** Whether a habit counts on a day: from its tracking start until archived. */
 export function isHabitActiveOnDate(
-  habit: Pick<HabitDto, 'archivedAt' | 'createdAt'>,
+  habit: Pick<HabitDto, 'archivedAt' | 'trackingStartDate'>,
   dateKey: string,
   formatDateFromMs: (ms: number) => string = formatUtcMsToDateKey,
 ): boolean {
-  if (dateKey < getImplicitCounterStartDate(habit, formatDateFromMs)) {
+  if (dateKey < getTrackingStartDate(habit)) {
     return false;
   }
   return habit.archivedAt === null || dateKey <= formatDateFromMs(habit.archivedAt);
@@ -267,6 +273,16 @@ export type YearDayStatsDto = {
   superFailEntries: number;
   successRate: number;
   allCompletedDays: number;
+  untrackedDates: string[];
+  failDays: HabitDayRefDto[];
+  superFailDays: HabitDayRefDto[];
+  perfectDates: string[];
+};
+
+/** A day and the habits that matter for it (e.g. failed ones). */
+export type HabitDayRefDto = {
+  date: string;
+  habitIds: string[];
 };
 
 export function calculateYearDayStats(
@@ -290,6 +306,10 @@ export function calculateYearDayStats(
       superFailEntries: 0,
       successRate: 0,
       allCompletedDays: 0,
+      untrackedDates: [],
+      failDays: [],
+      superFailDays: [],
+      perfectDates: [],
     };
   }
 
@@ -299,15 +319,21 @@ export function calculateYearDayStats(
   let successEntries = 0;
   let missedEntries = 0;
   let superFailEntries = 0;
-  let allCompletedDays = 0;
+  const untrackedDates: string[] = [];
+  const failDays: HabitDayRefDto[] = [];
+  const superFailDays: HabitDayRefDto[] = [];
+  const perfectDates: string[] = [];
 
   for (const date of dates) {
     const entries = entriesByDate[date];
     if (!entries || entries.length === 0) {
+      untrackedDates.push(date);
       continue;
     }
 
     trackedDays += 1;
+    const failedHabitIds: string[] = [];
+    const superFailHabitIds: string[] = [];
 
     for (const entry of entries) {
       totalEntries += 1;
@@ -315,15 +341,26 @@ export function calculateYearDayStats(
         successEntries += 1;
       } else if (entry.status === 'super_fail') {
         superFailEntries += 1;
+        superFailHabitIds.push(entry.habitId);
+        failedHabitIds.push(entry.habitId);
       } else {
         missedEntries += 1;
+        failedHabitIds.push(entry.habitId);
       }
     }
 
+    if (failedHabitIds.length > 0) {
+      failDays.push({ date, habitIds: failedHabitIds });
+    }
+    if (superFailHabitIds.length > 0) {
+      superFailDays.push({ date, habitIds: superFailHabitIds });
+    }
     if (calculateDayCompletion(entries, activeHabitIds).ratio === 1) {
-      allCompletedDays += 1;
+      perfectDates.push(date);
     }
   }
+
+  const allCompletedDays = perfectDates.length;
 
   const elapsedDays = dates.length;
   const untrackedDays = elapsedDays - trackedDays;
@@ -339,6 +376,10 @@ export function calculateYearDayStats(
     superFailEntries,
     successRate,
     allCompletedDays,
+    untrackedDates,
+    failDays,
+    superFailDays,
+    perfectDates,
   };
 }
 
@@ -582,7 +623,7 @@ export function calculateHabitCounterSummary(
 }
 
 export function expandImplicitCounterEntries(
-  habits: ReadonlyArray<Pick<HabitDto, 'id' | 'habitType' | 'archivedAt' | 'createdAt'>>,
+  habits: ReadonlyArray<Pick<HabitDto, 'id' | 'habitType' | 'archivedAt' | 'trackingStartDate'>>,
   entriesByDate: Record<string, ReadonlyArray<CalendarEntryDto>>,
   fromDateKey: string,
   toDateKey: string,
@@ -604,7 +645,7 @@ export function expandImplicitCounterEntries(
     if (!isCounterHabitType(habit.habitType)) {
       continue;
     }
-    const createdStart = getImplicitCounterStartDate(habit, formatDateFromMs);
+    const createdStart = getTrackingStartDate(habit);
     const habitStart = createdStart > effectiveFrom ? createdStart : effectiveFrom;
     const archivedDate = habit.archivedAt !== null ? formatDateFromMs(habit.archivedAt) : null;
     const habitEnd =
@@ -629,4 +670,23 @@ export function expandImplicitCounterEntries(
   }
 
   return expanded;
+}
+
+/** Drops entries dated before their habit's tracking start; they don't count in statistics. */
+export function dropEntriesBeforeTrackingStart<T extends { habitId: string }>(
+  habits: ReadonlyArray<Pick<HabitDto, 'id' | 'trackingStartDate'>>,
+  entriesByDate: Record<string, ReadonlyArray<T>>,
+): Record<string, T[]> {
+  const startById = new Map(habits.map((habit) => [habit.id, getTrackingStartDate(habit)]));
+  const result: Record<string, T[]> = {};
+  for (const [date, entries] of Object.entries(entriesByDate)) {
+    const kept = entries.filter((entry) => {
+      const start = startById.get(entry.habitId);
+      return start === undefined || date >= start;
+    });
+    if (kept.length > 0) {
+      result[date] = kept;
+    }
+  }
+  return result;
 }
